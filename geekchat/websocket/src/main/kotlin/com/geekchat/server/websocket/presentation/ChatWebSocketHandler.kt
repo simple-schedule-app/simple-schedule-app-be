@@ -184,16 +184,7 @@ class ChatWebSocketHandler(
     }
 
     private fun sendToSession(session: WebSocketSession, message: Any) {
-        val json = objectMapper.writeValueAsString(message)
-        try {
-            if (session.isOpen) {
-                synchronized(session) {
-                    session.sendMessage(TextMessage(json))
-                }
-            }
-        } catch (e: Exception) {
-            log.warn("Failed to send message to session={}: {}", session.id, e.message)
-        }
+        broadcaster.sendSafe(session, TextMessage(objectMapper.writeValueAsString(message)))
     }
 }
 
