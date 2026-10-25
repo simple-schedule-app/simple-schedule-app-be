@@ -48,7 +48,7 @@
 - **Auth**: 필요
 - **Request**: 빈 바디
 - **Response 200**: `{ "success": true }`
-- **효과**: User.status=WITHDRAWN, nickname=`deleted_user_<8hex>`, email/profileImageUrl null, 모든 UserProvider/RefreshToken hard delete. 메시지/방은 그대로.
+- **효과**: User.status=WITHDRAWN, nickname=`deleted_user_<7hex>`(닉네임 컬럼 길이 20자), email/profileImageUrl null, 모든 UserProvider/RefreshToken hard delete. 메시지/방은 그대로.
 
 ### 1.4 [OAUTH] GET /auth/google / GET /auth/naver
 OAuth 시작.
