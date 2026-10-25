@@ -2,6 +2,7 @@ package com.geekchat.server.room.application.service
 
 import com.geekchat.server.room.domain.repository.ChatRoomMemberRepository
 import com.geekchat.server.room.domain.repository.ChatRoomRepository
+import com.geekchat.server.room.domain.repository.InviteJoinLock
 import com.geekchat.server.room.domain.repository.InviteLinkRepository
 import com.geekchat.server.user.domain.repository.UserRepository
 import com.geekchat.server.common.error.ChatError
@@ -24,6 +25,7 @@ class InviteLinkService(
     private val chatRoomMemberRepository: ChatRoomMemberRepository,
     private val userRepository: UserRepository,
     private val eventPublisher: ApplicationEventPublisher,
+    private val joinLock: InviteJoinLock = InviteJoinLock.NONE,
 ) {
     @Transactional
     fun createInviteLink(
@@ -58,6 +60,9 @@ class InviteLinkService(
 
     @Transactional
     fun joinByInviteCode(code: String, userId: String): Either<ChatError, RoomWithMembers> {
+        // Before any read: the checks below (uses, member cap, already a member) must see concurrent joins.
+        joinLock.lockForJoin(code)
+
         val link = inviteLinkRepository.findByCode(code)
             ?: return Either.Left(ChatError.InviteLinkNotFound(code))
 
