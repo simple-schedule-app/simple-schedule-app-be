@@ -2,6 +2,7 @@ package com.geekchat.server.auth.infrastructure.config
 
 import com.geekchat.server.auth.infrastructure.security.JwtAuthenticationFilter
 import com.geekchat.server.common.config.AppProperties
+import jakarta.servlet.DispatcherType
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpMethod
@@ -42,6 +43,9 @@ class SecurityConfig(
                     .requestMatchers("/health").permitAll()
                     .requestMatchers("/ws/**").permitAll()
                     .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                    // the container's forward to /error (500, access denied, ...): the user is anonymous in that
+                    // dispatch, so authenticating it would replace the real status with an empty 401
+                    .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                     .anyRequest().authenticated()
             }
             .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
