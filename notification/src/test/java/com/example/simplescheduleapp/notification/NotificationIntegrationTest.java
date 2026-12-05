@@ -14,7 +14,9 @@ import com.example.simplescheduleapp.notification.application.port.out.GetEnroll
 import com.example.simplescheduleapp.notification.application.port.out.EnrolledStudentsPort;
 import com.example.simplescheduleapp.notification.domain.FailedNotification;
 import com.example.simplescheduleapp.notification.domain.FailedNotificationRepository;
+import com.example.simplescheduleapp.sse.application.SseConnection;
 import com.example.simplescheduleapp.sse.application.SseConnectionPublisher;
+import com.example.simplescheduleapp.sse.application.SseConnectionRegistry;
 import com.example.simplescheduleapp.sse.infrastructure.redis.RedisClientManager;
 import com.google.api.core.ApiFutures;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -26,6 +28,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
 import java.util.List;
@@ -50,6 +53,9 @@ class NotificationIntegrationTest {
 
     @Autowired
     private KafkaTemplate<String, Object> kafkaTemplate;
+
+    @Autowired
+    private SseConnectionRegistry sseConnectionRegistry;
 
     // 실제 로직을 호출하면서도 특정 메서드를 Mocking하기 위해 @MockitoSpyBean 사용
     @MockitoSpyBean
@@ -106,6 +112,10 @@ class NotificationIntegrationTest {
             List<Long> studentIds = List.of(TARGET_MEMBER_ID);
             GetEnrolledStudentInfosResponse response = new GetEnrolledStudentInfosResponse("테스트 강의", "메모", studentIds);
             given(courseClient.getEnrolledStudentInfosByLectureId(LECTURE_ID)).willReturn(response);
+            // 실제 SSE 연결이 이 인스턴스 등록부에 있어야 "연결 상태"다. 접속 표시만 true면 구독 쪽이 연결을 찾지 못해
+            // FCM으로 대체한다(전체 검토 B10).
+            SseConnection connection = new SseConnection(new SseEmitter());
+            sseConnectionRegistry.add(TARGET_MEMBER_ID, connection);
 
             // when
             kafkaTemplate.send(KafkaTopics.COURSE_EVENT_TOPIC, message);
@@ -115,6 +125,7 @@ class NotificationIntegrationTest {
                 verify(sseConnectionPublisher, times(1)).publishSseNotification(any(NotificationRequest.class));
                 verify(fcmService, never()).sendFcmNotification(any());
             });
+            sseConnectionRegistry.remove(TARGET_MEMBER_ID, connection);
         }
 
         @Test
