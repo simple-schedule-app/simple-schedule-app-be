@@ -33,6 +33,8 @@ public class Password {
     private static final int BCRYPT_COST = 10;
     private static final String BCRYPT_PREFIX = "$2";
     private static final String LEGACY_ALGORITHM = "SHA-256";
+    /** bcrypt가 받는 평문 상한(UTF-8 바이트). 해시는 언제나 {@code $2a$}로 만든다({@link #hashPassword}). */
+    private static final int BCRYPT_MAX_PASSWORD_BYTES = BCrypt.Version.VERSION_2A.allowedMaxPwLength;
 
     private final String hashedPassword;
 
@@ -56,13 +58,13 @@ public class Password {
                     legacyHash(password).getBytes(StandardCharsets.UTF_8),
                     hashedPassword.getBytes(StandardCharsets.UTF_8));
         }
-        try {
-            return BCrypt.verifyer().verify(password.toCharArray(), hashedPassword).verified;
-        } catch (IllegalArgumentException e) {
-            // bcrypt는 72바이트를 넘는 평문을 예외로 거부한다. 예외가 밖으로 나가면 "계정이 있을 때만 500"이
-            // 되어 계정 존재가 새므로, 맞을 수 없는 입력은 그냥 불일치로 끝낸다.
+        // bcrypt는 72바이트를 넘는 평문을 예외로 거부한다. 예외가 밖으로 나가면 "계정이 있을 때만 500"이
+        // 되어 계정 존재가 새므로, 맞을 수 없는 입력은 검증 전에 불일치로 끝낸다. 예외를 넓게 잡지 않는 이유:
+        // 손상된 해시(예: cost 범위 밖)도 같은 IllegalArgumentException을 던지는데, 그건 숨기지 말고 드러나야 한다.
+        if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_PASSWORD_BYTES) {
             return false;
         }
+        return BCrypt.verifyer().verify(password.toCharArray(), hashedPassword).verified;
     }
 
     /**

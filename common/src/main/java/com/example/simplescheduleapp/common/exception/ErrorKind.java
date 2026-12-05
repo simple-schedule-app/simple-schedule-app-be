@@ -16,11 +16,17 @@ public enum ErrorKind {
     FORBIDDEN,
     NOT_FOUND,
     CONFLICT,
-    /** 경로는 있지만 그 메서드를 받지 않는다. */
+    /** 경로는 있지만 그 메서드를 받지 않는다. HTTP 프로토콜 오류 전용, 아래 두 값과 같은 규칙. */
     METHOD_NOT_ALLOWED,
-    /** 요청 본문 형식(Content-Type)을 읽을 수 없다. */
+    /** 요청 본문 형식(Content-Type)을 읽을 수 없다. HTTP 프로토콜 오류 전용. */
     UNSUPPORTED_MEDIA_TYPE,
-    /** 클라이언트가 받겠다는 형식(Accept)으로 응답할 수 없다. */
+    /**
+     * 클라이언트가 받겠다는 형식(Accept)으로 응답할 수 없다. HTTP 프로토콜 오류 전용.
+     *
+     * <p>위 세 값은 웹 어댑터({@link CommonExceptionHandler})가 Spring MVC의 프로토콜 예외를 옮길 때만 쓴다.
+     * 도메인과 애플리케이션 예외 코드는 이 세 값을 쓰지 않는다. HTTP 밖 경로(Kafka 등)에서는 생길 수 없는
+     * 분류라, 여기에 쓰이면 전송 기술 중립이라는 이 enum의 전제가 깨진다.
+     */
     NOT_ACCEPTABLE,
     INTERNAL_SERVER_ERROR,
 }
