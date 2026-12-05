@@ -47,7 +47,7 @@
 - Boot 플러그인이 buildSrc 클래스패스에 오르면 모듈 `plugins{}`에서 **버전 명시 금지**(unknown version 충돌) → playground/ngrinder도 컨벤션화로 해결.
 
 ## 삭제 대상 (누적)
-Zookeeper(KRaft 전환 시) · /internal REST·InternalApiKeyFilter · geekchat 독립 빌드/Dockerfile/CI 특례 ·
+Zookeeper(KRaft 전환 시) · ~~/internal REST·InternalApiKeyFilter~~(2026-12-05 삭제, A5) · geekchat 독립 빌드/Dockerfile/CI 특례 ·
 HealthController·context-path · (선택) 단일 JVM에서 잉여가 되는 Redis SSE pub/sub 팬아웃 ·
 (3b 후) 무염 SHA-256·RoleInterceptor·레거시 파라미터. **Kafka·Redis 본체와 멱등/DLQ 계층은 유지.**
 

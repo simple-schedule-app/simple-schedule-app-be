@@ -51,11 +51,6 @@ token:
   secretKey: ${TOKEN_SECRETKEY}
   accessTokenExpirationMillis: ${TOKEN_ACCESSTOKENEXPIRATIONMILLIS:86400000}
 
-# /internal API 공유 시크릿 가드 (InternalApiKeyFilter). 단일 JVM에선 내부 미사용이나 필터는 존치.
-internal:
-  api:
-    key: ${INTERNAL_API_KEY:}
-
 fcm:
   key:
     json: ${FCM_KEY_JSON}

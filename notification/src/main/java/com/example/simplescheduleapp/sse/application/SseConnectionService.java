@@ -78,11 +78,16 @@ public class SseConnectionService {
         }
 
         if (delivered == 0) {
-            log.error("targetId: {} 의 모든 SSE 커넥션으로 전송 실패: {}", targetId, body);
+            // 제목과 본문은 수신자만 볼 내용이라 로그에 남기지 않는다(길이만).
+            log.error("targetId: {} 의 모든 SSE 커넥션으로 전송 실패 - body 길이: {}", targetId, lengthOf(body));
             throw new ApplicationException(SseExceptionCode.SSE_SEND_FAILED);
         }
-        log.info("SSE 이벤트 전송 성공 - targetId: {}, 전달: {}/{}, title: {}, body: {}",
-                targetId, delivered, targets.size(), title, body);
+        log.info("SSE 이벤트 전송 성공 - targetId: {}, 전달: {}/{}, title 길이: {}, body 길이: {}",
+                targetId, delivered, targets.size(), lengthOf(title), lengthOf(body));
+    }
+
+    private static int lengthOf(String text) {
+        return text == null ? 0 : text.length();
     }
 
     public SseEmitter connect(Long memberId) {

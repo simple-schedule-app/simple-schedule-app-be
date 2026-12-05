@@ -8,7 +8,7 @@
 | 항목 | 조치 | 위치 |
 |---|---|---|
 | 시크릿 외부화 | 운영 값(DB/JWT/Redis/CORS)을 환경변수 주입으로 전환, `.env`는 커밋 금지 | `application-prod.yml`, `deploy/.env.example` |
-| `/internal/**` 다층 방어 | nginx 403(외부) + 애플리케이션 공유 시크릿 헤더(내부망) | `InternalApiKeyFilter`, `ClientConfig`, nginx |
+| `/internal/**` 제거 | 호출처 0건인 서버 간 API와 키가 비면 통과하던 공유 키 필터를 지웠다. 그 경로도 이제 회원 인증을 받는다. nginx 403은 예비 방어로 둔다 | `AuthConfig`, nginx |
 | FCM 키 취급 | 이미지/저장소 미포함, 서버 마운트 + `@Profile("!test")`로 테스트 분리 | `FcmConfig`, compose |
 | nginx 하드닝 | 보안 헤더, `server_tokens off`, rate limit | `deploy/nginx/` |
 

@@ -154,7 +154,7 @@ curl -N -H 'Accept: text/event-stream' "https://api.<도메인>/sse-stream"
 | `/chat/ws` | geekchat | WebSocket. `Upgrade` 헤더 전달, `proxy_read_timeout 3600s`, 버퍼링 끔 |
 | `/chat/` | geekchat | 일반 REST |
 | `/sse-stream` | ssa | SSE. **버퍼링 끔**, `proxy_read_timeout 1h` |
-| `/internal/` | (차단) | 서버 간 API. 외부 노출 금지 |
+| `/internal/` | (차단) | 앱 엔드포인트는 없다. 예비 방어로 막아 둔다 |
 | `/` | ssa | 나머지 전부 |
 
 근거: `deploy/nginx/conf.d/ssa.conf`. `server_name _`이라 호스트를 가리지 않고 경로만 본다.

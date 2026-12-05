@@ -9,7 +9,7 @@
 ## 핵심 흐름
 - 일반 수강신청: `LectureEnrollmentController` → `LectureEnrollmentService` → `PendingLectureEnrollment`(대기) → 강사 수락/거절(`/enrollments/accept|reject`) → Kafka `COURSE_EVENT_TOPIC` 발행 → notification 소비
 - 특강 수강신청: `SpecialLectureEnrollmentController` — **4단계 동시성 방어** 구조. 락·검증 순서 임의 변경 금지
-- 내부 API: `LectureEnrollmentInternalController` `/internal/**` — 외부 노출 금지(nginx 403). notification은 이제 HTTP가 아니라 `app`의 `InProcessEnrolledStudentsAdapter`로 같은 데이터를 조회한다
+- 내부 API: 없다. `/internal/**` 엔드포인트와 공유 키 필터는 호출처가 없어 지웠다. notification은 `app`의 `InProcessEnrolledStudentsAdapter`로 수강생을 조회한다
 
 ## 규칙
 - 동시성: Redisson 분산락 + DB 락 조합. 락 획득 순서 변경 전 `test/select-lock-deadlock` 브랜치의 데드락 사례 확인
