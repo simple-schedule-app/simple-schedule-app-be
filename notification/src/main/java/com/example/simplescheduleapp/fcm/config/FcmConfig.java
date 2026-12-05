@@ -26,6 +26,10 @@ import java.util.List;
 @Configuration
 public class FcmConfig {
 
+    private static final int HTTP_CONNECT_TIMEOUT_MILLIS = 10_000;
+    private static final int HTTP_READ_TIMEOUT_MILLIS = 10_000;
+    private static final int HTTP_WRITE_TIMEOUT_MILLIS = 10_000;
+
     private final ResourceLoader resourceLoader;
 
     @Value("${fcm.key.json}")
@@ -42,12 +46,8 @@ public class FcmConfig {
             }
 
             try (InputStream credentialStream = loadCredentialResource().getInputStream()) {
-                FirebaseOptions options = FirebaseOptions.builder()
-                        .setCredentials(
-                                GoogleCredentials
-                                        .fromStream(credentialStream)
-                                        .createScoped(List.of(FCM_KEY_URL)))
-                        .build();
+                FirebaseOptions options = firebaseOptions(
+                        GoogleCredentials.fromStream(credentialStream).createScoped(List.of(FCM_KEY_URL)));
                 log.info("Firebase application has been initialized from {}", FCM_KEY_JSON);
                 return FirebaseApp.initializeApp(options);
             }
@@ -55,6 +55,20 @@ public class FcmConfig {
             // 원인 스택을 보존해서 재던진다 (기존 코드는 메시지만 남기고 원인을 버렸음)
             throw new IllegalStateException("Failed to initialize FirebaseApp from " + FCM_KEY_JSON, e);
         }
+    }
+
+    /**
+     * FCM HTTP 호출의 타임아웃(전체 검토 B5). 정하지 않으면 0이고, firebase-admin 9.11.0의 기본 전송
+     * ({@code ApacheHttp2Request})은 읽기 타임아웃이 0 이하면 응답을 시간 제한 없이 기다린다. FCM이 응답하지 않으면
+     * 전송 스레드와 재시도 작업(행 락을 쥔 트랜잭션)이 끝나지 않는다.
+     */
+    static FirebaseOptions firebaseOptions(GoogleCredentials credentials) {
+        return FirebaseOptions.builder()
+                .setCredentials(credentials)
+                .setConnectTimeout(HTTP_CONNECT_TIMEOUT_MILLIS)
+                .setReadTimeout(HTTP_READ_TIMEOUT_MILLIS)
+                .setWriteTimeout(HTTP_WRITE_TIMEOUT_MILLIS)
+                .build();
     }
 
     /**

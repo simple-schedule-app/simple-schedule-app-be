@@ -105,6 +105,9 @@ public class LectureEnrollmentService {
             pending.accept();
             pendingLectureEnrollmentRepository.delete(pending);
             LectureEnrollment lectureEnrollment = lecture.enroll(student.getId());
+            // 도메인 모델은 JPA 엔티티가 아니라 늘어난 인원은 저장해야 남는다(ADR-0004). 저장할 때 버전 검사가 돌아
+            // 같은 강의를 동시에 수락하면 한쪽이 낙관적 락 실패로 재시도되고, 정원 검사가 최신 인원으로 다시 돈다.
+            lectureRepository.save(lecture);
             lectureEnrollmentRepository.save(lectureEnrollment);
             eventPublisher.publishEvent(new LectureEnrollmentAcceptedEvent(lecture, student));
             return lectureEnrollment.getId();

@@ -95,11 +95,23 @@ public class SseConnectionService {
         SseConnection connection = new SseConnection(emitter);
 
         List<SseConnection> evicted = sseConnectionRegistry.add(memberId, connection);
-        sseClientPresence.subscribeClient(memberId);
+        // 밀려난 커넥션은 이미 등록부에서 빠졌다. 아래 접속 표시가 실패해도 닫아야 하트비트만 도는 연결이 남지 않는다.
         if (!evicted.isEmpty()) {
             log.warn("회원당 SSE 커넥션 상한을 넘어 가장 오래된 커넥션을 닫는다 - memberId: {}, 닫은 수: {}",
                     memberId, evicted.size());
             evicted.forEach(SseConnectionService::close);
+        }
+
+        try {
+            sseClientPresence.subscribeClient(memberId);
+        } catch (RuntimeException e) {
+            // 접속 표시를 남기지 못하면 이 커넥션은 받지 않는다. emitter가 클라이언트에 돌아가지 않으므로, 등록부에 남기면
+            // 알림이 아무도 읽지 않는 emitter로 "전달 성공" 처리되어 사라진다. 등록부에서만 빼고 접속 표시는 건드리지
+            // 않는다(남은 다른 커넥션의 몫이고, Redis가 실패하는 중이다).
+            connection.stop();
+            sseConnectionRegistry.remove(memberId, connection);
+            log.warn("SSE 접속 표시 실패로 커넥션을 받지 않는다 - memberId: {}", memberId);
+            throw e;
         }
 
         // 콜백은 회원이 아니라 이 커넥션을 정리한다
