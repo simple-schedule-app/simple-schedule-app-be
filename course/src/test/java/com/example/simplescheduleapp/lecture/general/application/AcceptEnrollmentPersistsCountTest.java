@@ -12,13 +12,15 @@ import com.example.simplescheduleapp.student.domain.Student;
 import com.example.simplescheduleapp.student.domain.StudentRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDateTime;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -63,11 +65,17 @@ class AcceptEnrollmentPersistsCountTest {
                 .willReturn(PendingLectureEnrollment.reconstitute(PENDING_ID, LECTURE_ID, STUDENT_ID, false));
         given(lectureRepository.getByLectureId(LECTURE_ID)).willReturn(lecture);
         given(studentRepository.getById(STUDENT_ID)).willReturn(student);
+        // 저장하는 "그 순간"의 인원을 떠 둔다. 객체 참조만 잡으면 enroll() 전에 저장해도 단언 시점에는 1이라 통과한다.
+        AtomicInteger countAtSave = new AtomicInteger(-1);
+        willAnswer(invocation -> {
+            Lecture saved = invocation.getArgument(0);
+            countAtSave.set(saved.getEnrolledCount());
+            return saved;
+        }).given(lectureRepository).save(any(Lecture.class));
 
         service.acceptEnrollment(new PendingAcceptCommand(TUTOR_ID, PENDING_ID));
 
-        ArgumentCaptor<Lecture> saved = ArgumentCaptor.forClass(Lecture.class);
-        verify(lectureRepository).save(saved.capture());
-        assertThat(saved.getValue().getEnrolledCount()).isEqualTo(1);
+        verify(lectureRepository).save(any(Lecture.class));
+        assertThat(countAtSave).hasValue(1);
     }
 }

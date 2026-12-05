@@ -1,6 +1,6 @@
 package com.example.simplescheduleapp.common.config;
 
-import org.springframework.beans.factory.DisposableBean;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.resilience.annotation.EnableResilientMethods;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -24,14 +24,16 @@ import org.springframework.scheduling.config.ScheduledTaskRegistrar;
  * 특강 정원 복구, FCM 재시도가 하트비트와 스레드를 나눠 썼다. 그래서 {@code @Scheduled} 작업에는 여기서 만든
  * 전용 스케줄러를 붙인다.
  * <p>
- * 빈으로 등록하지 않는 이유: {@code TaskScheduler} 빈이 둘이 되면 타입으로 주입받는 곳이 어느 쪽인지 정하지
- * 못한다. {@code SseConnectionService}는 필드의 {@code @Qualifier}에 기대는데, Lombok 생성자는 그 애너테이션을
- * 생성자 인자로 옮기지 않는다(lombok.config 없음). 빈이 아니라서 수명은 이 설정이 직접 맡는다({@link #destroy()}).
+ * 이 스케줄러는 빈이지만 타입 주입 후보에서 뺀다({@code autowireCandidate = false}). 후보가 둘이 되면 타입으로
+ * {@code TaskScheduler}를 받는 곳이 어느 쪽인지 정하지 못한다. {@code SseConnectionService}는 필드의
+ * {@code @Qualifier}에 기대는데, Lombok 생성자는 그 애너테이션을 생성자 인자로 옮기지 않는다(lombok.config 없음).
+ * 빈으로 두는 이유는 종료 수명 주기다. 컨텍스트가 닫힐 때 새 작업은 받지 않고 실행 중인 작업(행 락을 쥔 FCM 재시도,
+ * 아웃박스 릴레이)은 끝내게 둔 뒤 내려간다. 빈이 아니면 파괴 단계에서 바로 인터럽트된다.
  */
 @EnableScheduling
 @EnableResilientMethods
 @Configuration
-public class SchedulingRetryConfig implements SchedulingConfigurer, DisposableBean {
+public class SchedulingRetryConfig implements SchedulingConfigurer {
 
     /**
      * {@code @Scheduled} 작업 수(아웃박스 릴레이, 특강 정원 복구, FCM 재시도)만큼 둔다. 한 작업이 늦어져도 다른 작업은
@@ -40,24 +42,17 @@ public class SchedulingRetryConfig implements SchedulingConfigurer, DisposableBe
     private static final int SCHEDULED_TASK_POOL_SIZE = 3;
     private static final String SCHEDULED_TASK_THREAD_NAME_PREFIX = "Scheduled-Task-";
 
-    private final ThreadPoolTaskScheduler scheduledTaskScheduler = createScheduledTaskScheduler();
-
-    @Override
-    public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
-        taskRegistrar.setTaskScheduler(scheduledTaskScheduler);
-    }
-
-    /** 빈이 아닌 스케줄러는 컨텍스트가 대신 닫아 주지 않는다. 남겨 두면 비데몬 스레드가 프로세스 종료를 막는다. */
-    @Override
-    public void destroy() {
-        scheduledTaskScheduler.destroy();
-    }
-
-    private static ThreadPoolTaskScheduler createScheduledTaskScheduler() {
+    @Bean(autowireCandidate = false)
+    public ThreadPoolTaskScheduler scheduledTaskScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(SCHEDULED_TASK_POOL_SIZE);
         scheduler.setThreadNamePrefix(SCHEDULED_TASK_THREAD_NAME_PREFIX);
-        scheduler.initialize();
         return scheduler;
+    }
+
+    @Override
+    public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
+        // @Configuration 프록시를 거치므로 위 빈(싱글턴)을 돌려받는다
+        taskRegistrar.setTaskScheduler(scheduledTaskScheduler());
     }
 }

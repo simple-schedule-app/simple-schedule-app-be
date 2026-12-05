@@ -20,10 +20,11 @@ public class NotificationRetryService {
 
     /**
      * FCM 응답을 기다리는 상한(전체 검토 B5). 재시도는 실패 알림 행에 비관적 락을 걸고 새 트랜잭션 안에서 기다리므로,
-     * 끝없이 기다리면 그 행 락과 DB 커넥션, 스케줄러 스레드를 계속 쥔다. HTTP 타임아웃(FcmConfig, 각 10초)과 별개로
-     * 응답 대기 자체에 끝을 둔다.
+     * 끝없이 기다리면 그 행 락과 DB 커넥션, 스케줄러 스레드를 계속 쥔다. FcmConfig의 HTTP 타임아웃 합(연결 5초 + 쓰기 5초
+     * + 읽기 10초 = 20초)보다 길게 둬서, 보통은 HTTP 계층이 먼저 실패를 내고 이 상한은 그 밖의 대기를 막는다.
+     * 하나를 바꾸면 다른 쪽도 맞춘다.
      */
-    static final Duration SEND_TIMEOUT = Duration.ofSeconds(15);
+    static final Duration SEND_TIMEOUT = Duration.ofSeconds(25);
 
     private final FailedNotificationRepository failedNotificationRepository;
     private final FcmService fcmService;

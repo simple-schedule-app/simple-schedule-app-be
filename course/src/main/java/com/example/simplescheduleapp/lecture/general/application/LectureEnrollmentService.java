@@ -106,7 +106,8 @@ public class LectureEnrollmentService {
             pendingLectureEnrollmentRepository.delete(pending);
             LectureEnrollment lectureEnrollment = lecture.enroll(student.getId());
             // 도메인 모델은 JPA 엔티티가 아니라 늘어난 인원은 저장해야 남는다(ADR-0004). 저장할 때 버전 검사가 돌아
-            // 같은 강의를 동시에 수락하면 한쪽이 낙관적 락 실패로 재시도되고, 정원 검사가 최신 인원으로 다시 돈다.
+            // 같은 강의를 동시에 수락하면 운영 DB(PostgreSQL)에서는 한쪽이 낙관적 락 실패로 재시도되고, 정원 검사가 최신
+            // 인원으로 다시 돈다. 로컬 MySQL에서는 수강 INSERT의 FK 공유 락 때문에 재시도 대상이 아닌 데드락으로 끝날 수 있다.
             lectureRepository.save(lecture);
             lectureEnrollmentRepository.save(lectureEnrollment);
             eventPublisher.publishEvent(new LectureEnrollmentAcceptedEvent(lecture, student));

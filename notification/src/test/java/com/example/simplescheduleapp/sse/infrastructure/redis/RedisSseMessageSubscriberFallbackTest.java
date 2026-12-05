@@ -18,9 +18,12 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.willThrow;
@@ -54,8 +57,17 @@ class RedisSseMessageSubscriberFallbackTest {
         return new DefaultMessage(CHANNEL, json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static long errorLines(CapturedOutput output) {
-        return output.getAll().lines().filter(line -> line.contains(" ERROR ")).count();
+    /**
+     * 이 테스트 스레드가 남긴 ERROR 줄만 고른다. 같은 JVM의 다른 스레드(캐시된 컨텍스트의 리스너, 스케줄 작업)가 찍는
+     * ERROR는 세지 않고, 이 경로에서 ERROR가 두 번 찍히는 회귀는 잡는다. Boot 기본 로그 패턴은 스레드 이름을 앞에서
+     * 잘라 15자만 남기므로 끝 15자로 맞춘다.
+     */
+    private static List<String> errorLinesOfThisThread(CapturedOutput output) {
+        String thread = Thread.currentThread().getName();
+        String threadTag = (thread.length() > 15 ? thread.substring(thread.length() - 15) : thread) + "]";
+        return output.getAll().lines()
+                .filter(line -> line.contains(" ERROR ") && line.contains(threadTag))
+                .toList();
     }
 
     @DisplayName("읽을 수 없는 메시지는 대체 경로로 보내지 않고 ERROR 한 줄로 끝난다")
@@ -64,7 +76,8 @@ class RedisSseMessageSubscriberFallbackTest {
         assertThatCode(() -> subscriber.onMessage(message("{ not json"), CHANNEL)).doesNotThrowAnyException();
 
         verify(fallback, never()).deliver(anyLong(), anyLong(), any(), any());
-        assertThat(errorLines(output)).isEqualTo(1);
+        assertThat(errorLinesOfThisThread(output)).singleElement(as(STRING))
+                .contains("Redis 메시지 처리 실패");
     }
 
     @DisplayName("대체 경로가 실패해도(FCM 토큰 없음) 예외가 리스너 스레드로 새지 않고 ERROR 한 줄로 끝난다")
@@ -78,6 +91,8 @@ class RedisSseMessageSubscriberFallbackTest {
                 .doesNotThrowAnyException();
 
         verify(fallback).deliver(1L, TARGET_ID, "제목", "본문");
-        assertThat(errorLines(output)).isEqualTo(1);
+        assertThat(errorLinesOfThisThread(output)).singleElement(as(STRING))
+                .contains("Redis 메시지 처리 실패")
+                .contains("ApplicationException");
     }
 }

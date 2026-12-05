@@ -26,9 +26,14 @@ import java.util.List;
 @Configuration
 public class FcmConfig {
 
-    private static final int HTTP_CONNECT_TIMEOUT_MILLIS = 10_000;
+    /**
+     * 전송 하나가 HTTP에서 기다릴 수 있는 최대는 연결, 쓰기, 읽기의 합(20초)이다. 쓰기와 읽기 대기는 차례로 걸린다
+     * ({@code ApacheHttp2Request}). FCM 재시도의 응답 대기 상한({@code NotificationRetryService.SEND_TIMEOUT}, 25초)은
+     * 이 합보다 길어야 HTTP 계층이 먼저 실패를 낸다. 하나를 바꾸면 다른 쪽도 맞춘다.
+     */
+    private static final int HTTP_CONNECT_TIMEOUT_MILLIS = 5_000;
+    private static final int HTTP_WRITE_TIMEOUT_MILLIS = 5_000;
     private static final int HTTP_READ_TIMEOUT_MILLIS = 10_000;
-    private static final int HTTP_WRITE_TIMEOUT_MILLIS = 10_000;
 
     private final ResourceLoader resourceLoader;
 

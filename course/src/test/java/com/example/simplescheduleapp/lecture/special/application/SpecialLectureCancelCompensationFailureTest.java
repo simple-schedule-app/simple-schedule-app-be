@@ -52,9 +52,10 @@ class SpecialLectureCancelCompensationFailureTest {
                 .doesNotThrowAnyException();
 
         verify(specialLectureRedisClient).compensateSpecialLectureEnrollment(SPECIAL_LECTURE_ID);
-        assertThat(output.getAll())
-                .contains("ERROR")
-                .contains("좌석 반환 실패")
-                .contains("specialLectureId: " + SPECIAL_LECTURE_ID);
+        // 레벨과 내용이 같은 줄에 있어야 한다. 다른 줄의 ERROR로 통과하지 않게 한다
+        assertThat(output.getAll().lines())
+                .anyMatch(line -> line.contains("ERROR")
+                        && line.contains("좌석 반환 실패")
+                        && line.contains("specialLectureId: " + SPECIAL_LECTURE_ID));
     }
 }
