@@ -41,7 +41,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
   }
 }
 ```
-- `clientMessageId`: 클라이언트 생성 UUID (멱등성 키, UNIQUE 제약)
+- `clientMessageId`: 클라이언트 생성 UUID (멱등성 키, 전역 UNIQUE 제약). 같은 발신자가 같은 방에 같은 값으로 다시 보내면 저장된 메시지로 `message_ack`가 온다. 다른 발신자나 다른 방의 메시지가 이미 그 값을 쓰고 있으면 `error`(`SEND_FAILED`, "Message not found: {clientMessageId}")가 온다. 이때는 새 UUID로 다시 보낸다
 - `ttlSeconds`: 0(영구) / 30 / 300 / 3600 / 86400. 메시지가 자동 삭제되는 시간(초)
 
 응답:
@@ -53,13 +53,14 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 ```json
 { "type": "typing_start", "data": { "roomId": "uuid" } }
 ```
-DB 저장 없음. 같은 방의 다른 멤버에게 `typing_indicator` 즉시 브로드캐스트.
+DB 저장 없음. 보낸 사람이 그 방의 멤버일 때만(멤버십 조회 1회) 같은 방의 다른 멤버에게 `typing_indicator` 즉시 브로드캐스트. 멤버가 아니면 응답 없이 버린다.
 
 ### 3.3 mark_read
 ```json
 { "type": "mark_read", "data": { "roomId": "uuid", "lastReadMessageId": "uuid" } }
 ```
 ChatRoomMember.lastReadAt 갱신 (forward-only). 모든 멤버에게 `read_update` 브로드캐스트.
+`lastReadMessageId`가 `roomId`의 메시지일 때만 읽음 표시와 burn-after-read 삭제가 일어난다. 다른 방의 메시지면 아무것도 바뀌지 않는다(응답 없음).
 
 ## 4. Outbound 이벤트 (Server → Client)
 

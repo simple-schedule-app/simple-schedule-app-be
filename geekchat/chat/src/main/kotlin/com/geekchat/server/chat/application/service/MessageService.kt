@@ -120,9 +120,11 @@ class MessageService(
     /**
      * Burn-on-Read: when a non-sender reads a burn message, hard-delete it
      * and broadcast `message_burned` to the room. Idempotent on repeat reads.
+     *
+     * Private: it checks neither the room nor membership, so it is safe only behind [markAsRead]'s checks
+     * (review C1). Runs inside markAsRead's transaction.
      */
-    @Transactional
-    fun handleBurnAfterReadOnAck(messageId: String, readerId: String): Either<ChatError, Unit> {
+    private fun handleBurnAfterReadOnAck(messageId: String, readerId: String): Either<ChatError, Unit> {
         val message = messageRepository.findById(messageId) ?: return Either.Right(Unit)
         if (!message.burnAfterRead) return Either.Right(Unit)
         if (message.senderId == readerId) return Either.Right(Unit)
@@ -164,15 +166,16 @@ class MessageService(
     ): Either<ChatError, Unit> {
         val message = messageRepository.findById(lastReadMessageId)
             ?: return Either.Left(ChatError.MessageNotFound(lastReadMessageId))
-        // The read marker and burn-on-read apply only to a message of this room. Without this a member of any
-        // room could hard-delete another room's burn-after-read message (review C1). Same error as a missing
-        // message, so another room's message ids are not confirmed.
-        if (message.chatRoomId != roomId) {
-            return Either.Left(ChatError.MessageNotFound(lastReadMessageId))
-        }
 
         val member = chatRoomMemberRepository.findByUserIdAndChatRoomId(userId, roomId)
             ?: return Either.Left(ChatError.NotRoomMember(userId, roomId))
+
+        // The read marker and burn-on-read apply only to a message of this room. Without this a member of any
+        // room could hard-delete another room's burn-after-read message (review C1). Checked after membership so
+        // a non-member cannot probe which room a message is in, and with the same error as a missing message.
+        if (message.chatRoomId != roomId) {
+            return Either.Left(ChatError.MessageNotFound(lastReadMessageId))
+        }
 
         val updated = member.withMarkReadAt(message.createdAt)
         if (updated !== member) {
