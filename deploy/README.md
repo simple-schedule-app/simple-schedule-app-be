@@ -13,7 +13,7 @@
 |---|---|---|
 | WireGuard 개인키/PSK (개인 노트북용) | 채팅에 노출됨 | 서버 관리자(DokaDev)에게 요청해 **피어 재발급**. CI용 피어는 별도로 신규 발급 |
 | SSH 비밀번호 (`1234`) | 채팅에 노출됨 | 비밀번호 로그인 비활성화, **ed25519 키 인증 전환**, `PasswordAuthentication no` |
-| JWT 시크릿 (`application-common-local.yml`) | git 히스토리에 커밋됨 | 운영용 신규 발급(`openssl rand -base64 64`), 로컬용도 교체 권장 |
+| JWT 시크릿 (`application-common-local.yml`) | git 히스토리에 커밋됨 | 운영용 신규 발급(`openssl rand -base64 64 \| tr '+/' '-_' \| tr -d '=\n'`. base64url이고 디코딩 64바이트 이상이어야 앱이 기동한다), 로컬용도 교체 권장 |
 | DB root/1234 | git 히스토리에 커밋됨 | 운영은 `.env`의 앱 전용 계정 + 강력한 비밀번호 |
 | FCM 서비스 계정 JSON | 로컬에만 존재(커밋 안 됨, gitignore 처리됨) | Firebase 콘솔에서 키 로테이션 후 서버 `/opt/ssa/secrets/`에만 배치 |
 
@@ -135,7 +135,7 @@ sudo mkdir -p /opt/ssa/secrets /opt/ssa/nginx && sudo chown -R ssa-deploy:ssa-de
 sudo chmod 700 /opt/ssa/secrets
 ```
 
-`.env`와 FCM 키는 §1과 같다(`.env` 600, FCM 키 644, 소유자 `ssa-deploy`). `.env`의 `GHCR_OWNER`는 `simple-schedule-app`이다.
+`.env`와 FCM 키는 §1과 같다(`.env` 600, FCM 키 644, 소유자 `ssa-deploy`). `.env`의 `GHCR_OWNER`는 `simple-schedule-app`이다. `.env`에는 `IMAGE_TAG` 줄을 두지 않는다. 있으면 손으로 compose를 부를 때 태그를 빼먹어도 그 값(옛 예시의 `latest`)으로 떠서, 태그 필수 검사가 조용히 꺼진다. 확인: `grep -c '^IMAGE_TAG=' /opt/ssa/.env`가 0이어야 한다.
 
 **첫 배포 직전 (DB).** Supabase 무료 프로젝트는 7일 동안 연결이 없으면 일시정지된다(2026-10-31에 실제로 멈췄다, 오너 메일). 일시정지 상태면 대시보드에서 먼저 켠다(Restore). 켜도 pooler 주소는 그대로다. 켜지 않으면 앱이 기동 중 DB 연결에서 실패해 Flyway 검증까지 가지 못하고 스모크가 실패한다. 켠 뒤 7일 안에 배포하지 않으면 다시 멈추므로 배포 직전에 켠다. 진행 중 특강 확인 쿼리(`HANDOFF.md` §5의 2)도 DB가 켜져 있어야 돈다.
 
@@ -224,7 +224,8 @@ sudo chmod 700 /opt/ssa/secrets
 
 ```bash
 # 1) 새 토폴로지가 떴는지 (ssa-app + ssa-geekchat + nginx/redis/kafka)
-docker compose -f /opt/ssa/docker-compose.prod.yml ps
+#    compose 대신 docker로 본다. compose 파일은 IMAGE_TAG가 없으면 ps도 보간 단계에서 실패한다
+docker ps --filter name=ssa-
 
 # 2) Flyway가 실제로 돌았는지 — 이 릴리스의 최대 미검증 지점
 docker logs ssa-app 2>&1 | grep -i flyway
@@ -271,7 +272,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost/lectures/search?keywor
 
 ### 롤백
 
-`docker-compose.prod.yml`의 `IMAGE_TAG`를 이전 성공 SHA로 되돌려 `up -d`. 단 **Flyway 마이그레이션은 자동으로 되돌아가지 않는다** — V2는 컬럼 rename이므로 구버전 앱(오타 컬럼 기대)과 맞지 않는다. 구버전으로 되돌리려면 rename을 수동 역적용해야 한다:
+서버의 `/opt/ssa`에서 `IMAGE_TAG=<이전 성공 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d`로 띄운다. 태그는 compose 파일이나 `.env`에 적혀 있지 않고 셸 환경변수로만 넘기며, 빠지면 compose가 바로 실패한다. 이전 성공 SHA는 `gh run list --workflow deploy.yml --status success -L 5 --json headSha,createdAt,displayTitle`에서 지금 떠 있는 판 바로 앞의 success다(기본 출력에는 SHA가 없다). 단 **Flyway 마이그레이션은 자동으로 되돌아가지 않는다.** V2는 컬럼 rename이므로 구버전 앱(오타 컬럼 기대)과 맞지 않는다. 구버전으로 되돌리려면 rename을 수동 역적용해야 한다:
 ```sql
 ALTER TABLE ssa.consultation_attendee RENAME COLUMN consultation_id TO consultaition_id;
 ```
@@ -283,7 +284,7 @@ ALTER TABLE ssa.consultation_attendee RENAME COLUMN consultation_id TO consultai
 ## 6. 운영 점검
 
 ```bash
-docker compose -f /opt/ssa/docker-compose.prod.yml ps
+docker ps --filter name=ssa-              # compose ps는 IMAGE_TAG 없이 부르면 실패한다
 docker logs -f ssa-app --tail 100          # 단일 JVM (구 3-프로세스에서는 ssa-course)
 curl -s 'localhost/lectures/search?keyword=a' -o /dev/null -w '%{http_code}\n'   # nginx 경유 — 무토큰이면 401
 ```

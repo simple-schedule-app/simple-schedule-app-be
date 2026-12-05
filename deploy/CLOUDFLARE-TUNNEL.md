@@ -18,7 +18,7 @@ Cloudflare Tunnel은 **서버가 Cloudflare로 바깥을 향해 연결을 걸고
 CD는 배포마다 이렇게 돈다.
 
 ```
-docker compose -f docker-compose.prod.yml up -d --remove-orphans
+IMAGE_TAG=<git sha> docker compose -f docker-compose.prod.yml --env-file .env up -d --remove-orphans
 ```
 
 `--remove-orphans`는 그 프로젝트의 현재 설정에 없는 컨테이너를 지운다. 터널을 같은 파일에 `profiles:`로 넣어 두면 **프로파일 비활성 서비스를 지우는 Compose 버전이 있어** 앱을 배포할 때마다 공개 접점이 끊긴다. 프로젝트를 나누면 `--remove-orphans`가 경계를 넘지 않는다.

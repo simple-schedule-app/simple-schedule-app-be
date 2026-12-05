@@ -1,14 +1,24 @@
 # 운영 배포용 compose (서버 사양: vCPU 4 / RAM 8GB 기준 메모리 상한 설정)
 # 사용법: /opt/ssa 에서
 #   IMAGE_TAG=<git-sha> docker compose -f docker-compose.prod.yml --env-file .env up -d
+# IMAGE_TAG는 기본값이 없고 서버 .env에도 두지 않는다. 빠지면 compose가 바로 실패한다(옛 latest 기본값은 손으로 띄울 때 마지막 빌드로 바꿔치거나 롤백을 풀었다).
 # 외부 노출은 nginx(80/443)만. Redis/Kafka는 내부 네트워크 전용.
 # 프로세스: app(course+notification 단일 JVM) + geekchat = 2 프로세스 (ADR-0003 Stage 2).
 # DB는 외부 관리형(Supabase PostgreSQL). 스키마: app=ssa, geekchat=geekchat (사전 CREATE SCHEMA 필요).
+# 컨테이너 로그 회전. 없으면 json-file 로그가 끝없이 자라 디스크가 차고, Redis RDB 저장 실패로 쓰기가 거부된다.
+# 형태는 docker-compose.tunnel.yml의 cloudflared와 같다.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   nginx:
     image: nginx:1.27-alpine
     container_name: ssa-nginx
     restart: always
+    logging: *default-logging
     ports:
       - "80:80"
       # TLS 도입 시: - "443:443"
@@ -23,9 +33,10 @@ services:
 
   # SSA 단일 JVM — course(수강/강의/회원) + notification(SSE/FCM). Kafka 자기소비.
   app:
-    image: ghcr.io/${GHCR_OWNER}/ssa-app:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER}/ssa-app:${IMAGE_TAG:?IMAGE_TAG가 필요하다. 배포할 git sha를 셸 환경변수로 넘긴다}
     container_name: ssa-app
     restart: always
+    logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: prod
       # Supabase PG 예: jdbc:postgresql://<pooler-host>:5432/postgres?sslmode=require&currentSchema=ssa
@@ -56,9 +67,10 @@ services:
 
   # GeekChat — 별도 JVM 프로세스 (모노레포 geekchat/ 서브빌드, /chat 경로로 nginx 라우팅)
   geekchat:
-    image: ghcr.io/${GHCR_OWNER}/ssa-geekchat:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER}/ssa-geekchat:${IMAGE_TAG:?IMAGE_TAG가 필요하다. 배포할 git sha를 셸 환경변수로 넘긴다}
     container_name: ssa-geekchat
     restart: always
+    logging: *default-logging
     environment:
       SERVER_SERVLET_CONTEXT_PATH: /chat
       DB_HOST: ${GEEKCHAT_DB_HOST}
@@ -98,6 +110,7 @@ services:
     image: redis:7.2
     container_name: ssa-redis
     restart: always
+    logging: *default-logging
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
       - redis_data:/data
@@ -113,6 +126,7 @@ services:
     image: confluentinc/cp-zookeeper:7.3.2
     container_name: ssa-zookeeper
     restart: always
+    logging: *default-logging
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       KAFKA_HEAP_OPTS: "-Xmx256m -Xms128m"
@@ -123,6 +137,7 @@ services:
     image: confluentinc/cp-kafka:7.3.2
     container_name: ssa-kafka
     restart: always
+    logging: *default-logging
     depends_on:
       - zookeeper
     environment:

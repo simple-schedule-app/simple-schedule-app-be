@@ -16,7 +16,7 @@
 
 전부 이미 노출되었으므로 **폐기 후 재발급**한다. git 히스토리·채팅에서 제거해도 유효기간 내엔 위험하다.
 
-1. **JWT 시크릿** — `application-common-local.yml`에 커밋됨. `openssl rand -base64 64`로 재발급, 운영은 env 주입.
+1. **JWT 시크릿**: `application-common-local.yml`에 커밋됨. `openssl rand -base64 64 | tr '+/' '-_' | tr -d '=\n'`로 재발급(base64url, 디코딩 64바이트 이상. 짧으면 앱이 기동을 거부한다), 운영은 env 주입.
 2. **DB 자격증명** — `root/1234`가 커밋됨. 운영은 앱 전용 계정 + 강한 비밀번호(`.env`).
 3. **WireGuard 개인키/PSK** — 채팅 노출. CI용 피어는 **신규 발급**(개인 노트북 피어 재사용 금지).
 4. **SSH 비밀번호(1234)** — 채팅 노출. 키 인증 전환 + `PasswordAuthentication no`.
