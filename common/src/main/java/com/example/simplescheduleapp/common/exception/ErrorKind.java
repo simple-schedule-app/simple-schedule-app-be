@@ -16,5 +16,11 @@ public enum ErrorKind {
     FORBIDDEN,
     NOT_FOUND,
     CONFLICT,
+    /** 경로는 있지만 그 메서드를 받지 않는다. */
+    METHOD_NOT_ALLOWED,
+    /** 요청 본문 형식(Content-Type)을 읽을 수 없다. */
+    UNSUPPORTED_MEDIA_TYPE,
+    /** 클라이언트가 받겠다는 형식(Accept)으로 응답할 수 없다. */
+    NOT_ACCEPTABLE,
     INTERNAL_SERVER_ERROR,
 }

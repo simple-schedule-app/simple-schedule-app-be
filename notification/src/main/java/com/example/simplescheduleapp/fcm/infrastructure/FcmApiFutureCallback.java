@@ -17,6 +17,8 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class FcmApiFutureCallback implements ApiFutureCallback<String> {
 
+    private static final int VISIBLE_TOKEN_SUFFIX = 6;
+
     private final FcmSendRequest event;
     private final String fcmToken;
     private final FcmFailureRecorder fcmFailureRecorder;
@@ -24,10 +26,21 @@ public class FcmApiFutureCallback implements ApiFutureCallback<String> {
     @Override
     public void onFailure(Throwable t) {
         log.error("FCM 비동기 전송 실패 - target member Id: {}, token: {}, exception: {}",
-                event.targetId(), fcmToken, t.getMessage());
+                event.targetId(), maskToken(fcmToken), t.getMessage());
 
         fcmFailureRecorder.recordFailure(event, t.getMessage());
         log.info("FCM 전송 실패를 보고했습니다. targetId: {}", event.targetId());
+    }
+
+    /**
+     * 기기 토큰은 그 기기로 푸시를 보낼 수 있는 주소라 원문을 로그에 남기지 않는다.
+     * 같은 토큰의 반복 실패를 알아볼 수 있게 끝 {@value #VISIBLE_TOKEN_SUFFIX}글자만 둔다.
+     */
+    private static String maskToken(String token) {
+        if (token == null || token.length() <= VISIBLE_TOKEN_SUFFIX) {
+            return "***";
+        }
+        return "***" + token.substring(token.length() - VISIBLE_TOKEN_SUFFIX);
     }
 
     @Override

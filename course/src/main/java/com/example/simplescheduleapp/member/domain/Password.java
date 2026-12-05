@@ -56,7 +56,13 @@ public class Password {
                     legacyHash(password).getBytes(StandardCharsets.UTF_8),
                     hashedPassword.getBytes(StandardCharsets.UTF_8));
         }
-        return BCrypt.verifyer().verify(password.toCharArray(), hashedPassword).verified;
+        try {
+            return BCrypt.verifyer().verify(password.toCharArray(), hashedPassword).verified;
+        } catch (IllegalArgumentException e) {
+            // bcrypt는 72바이트를 넘는 평문을 예외로 거부한다. 예외가 밖으로 나가면 "계정이 있을 때만 500"이
+            // 되어 계정 존재가 새므로, 맞을 수 없는 입력은 그냥 불일치로 끝낸다.
+            return false;
+        }
     }
 
     /**
