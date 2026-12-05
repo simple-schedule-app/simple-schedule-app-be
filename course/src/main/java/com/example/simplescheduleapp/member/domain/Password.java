@@ -61,10 +61,18 @@ public class Password {
         // bcrypt는 72바이트를 넘는 평문을 예외로 거부한다. 예외가 밖으로 나가면 "계정이 있을 때만 500"이
         // 되어 계정 존재가 새므로, 맞을 수 없는 입력은 검증 전에 불일치로 끝낸다. 예외를 넓게 잡지 않는 이유:
         // 손상된 해시(예: cost 범위 밖)도 같은 IllegalArgumentException을 던지는데, 그건 숨기지 말고 드러나야 한다.
-        if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_PASSWORD_BYTES) {
+        if (!fitsBcrypt(password)) {
             return false;
         }
         return BCrypt.verifyer().verify(password.toCharArray(), hashedPassword).verified;
+    }
+
+    /**
+     * bcrypt가 이 평문을 받을 수 있는가(UTF-8 72바이트 이하, 라이브러리의 2a 상한).
+     * 넘으면 bcrypt는 검증과 해싱 모두 예외를 던진다.
+     */
+    public static boolean fitsBcrypt(String password) {
+        return password.getBytes(StandardCharsets.UTF_8).length <= BCRYPT_MAX_PASSWORD_BYTES;
     }
 
     /**
