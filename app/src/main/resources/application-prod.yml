@@ -64,6 +64,17 @@ fcm:
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS}
 
+# 운영은 actuator 중 health만 연다. 기본 설정(application.yml)의 info, metrics, prometheus를 물려받으면
+# nginx가 /를 앱으로 넘기므로 내부 지표가 바깥에 열린다(ProdActuatorExposureTest).
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
 logging:
   level:
     root: INFO

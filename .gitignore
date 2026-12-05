@@ -43,3 +43,11 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### 시크릿 (값이 든 파일은 서버와 로컬에만 둔다) ###
+# 예시 파일(*.example)은 값 없이 추적한다
+.env
+.env.*
+!*.example
+secrets/
+*service-account*.json
