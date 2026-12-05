@@ -45,4 +45,12 @@ ENV JAVA_OPTS="-XX:+UseG1GC \
 # Render injects PORT; the app reads ${PORT:8080}. EXPOSE is documentation only.
 EXPOSE 8080
 
-CMD ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+# Run as an unprivileged user. Numeric (nobody:nogroup) so the runtime stage needs no RUN step, which would run
+# under QEMU in the multi-arch build. The app only reads app.jar (root-owned, world-readable), writes temp files
+# to /tmp, and listens on an unprivileged port; the prod compose mounts no volumes for it.
+USER 65534:65534
+
+# java must be PID 1 so `docker stop` (SIGTERM) reaches the JVM. Alpine's busybox sh already execs a lone `-c`
+# command (measured: PID 1 was java and stop exited 143 even without `exec`); `exec` makes that explicit instead of
+# relying on the shell. The shell is still needed to expand $JAVA_OPTS.
+CMD ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

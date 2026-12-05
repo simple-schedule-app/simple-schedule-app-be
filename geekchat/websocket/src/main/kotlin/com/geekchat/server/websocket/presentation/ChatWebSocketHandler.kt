@@ -150,6 +150,10 @@ class ChatWebSocketHandler(
 
     private fun handleTypingStart(session: WebSocketSession, userId: String, data: JsonNode?) {
         val roomId = data?.get("roomId")?.asText() ?: return
+        // Only members may show "typing" in a room. Without this any signed-in user could flash their userId
+        // into any room by id. Same membership query as send_message; non-members are dropped silently like a
+        // missing roomId, since typing is fire-and-forget.
+        if (!chatRoomMemberRepository.existsByUserIdAndChatRoomId(userId, roomId)) return
 
         broadcaster.broadcastToRoom(
             roomId,
