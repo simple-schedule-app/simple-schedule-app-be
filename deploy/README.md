@@ -195,20 +195,19 @@ sudo chmod 700 /opt/ssa/secrets
 | FcmConfig가 외부 마운트 키를 못 읽음 | ✅ 해소 — `ResourceLoader`로 교체됨(`FcmConfig.java:29,72`) |
 | `application-prod.yml` 미작성 | ✅ 해소 — `app/src/main/resources/application-prod.yml` |
 | actuator 미포함 | ✅ 해소 — course/notification `build.gradle:12` |
-| `ddl-auto` | ⚠️ **미해소** — 운영은 여전히 `update`. Flyway는 도입됐고 정착 후 `validate`로 전환(prod yml에 TODO) |
+| `ddl-auto` | ✅ 해소(2026-12-06 확인): 운영은 `validate`(`application-prod.yml:19`). 스키마는 Flyway만 바꾼다(ADR-0006 결정 6) |
 
-## 5. develop → main 릴리스 런북 (⚠️ 다음 릴리스는 대점프)
+## 5. develop → main 릴리스 런북
 
-`main` push는 **즉시 자동 배포**다. 현재 `main`은 develop보다 50커밋 이상 뒤처져 있고, 한 번의 병합으로 아래가 **동시에** 나간다:
+`main` push는 **즉시 자동 배포**다.
 
-- 프로세스 토폴로지 교체: 3-프로세스(`ssa-course` + `ssa-notification` + `ssa-geekchat`) → **2-프로세스**(`ssa-app` + `ssa-geekchat`). CD가 `up -d --remove-orphans`로 올리므로 compose에서 사라진 `ssa-course`/`ssa-notification` 컨테이너는 **자동 제거된다**(`deploy.yml:172`) — 수동 정리 불필요.
-- Spring Boot 3.4.3 → **4.1** (Hibernate 7 / Jackson 3)
-- ADR-0004 도메인 순수화, ADR-0005 인증 기본 차단
-- **Flyway 최초 실행** — V1~V3가 운영에서 한 번도 돈 적이 없다
+> **현재 상태 (2026-12-06 확인).** 이 절을 처음 쓴 2026-07-30에는 다음 릴리스를 "대점프"로 묶었다(2-프로세스 토폴로지, Spring Boot 4.1, ADR-0004, ADR-0005 기본 차단, Flyway 최초 실행). 그 변경은 이미 운영에 나갔다. 2026-08-02 배포(`0218bbb`, V1~V3 포함)와 2026-10-02 배포(`e53fa71`, V4, V5와 `ddl-auto: validate` 포함)가 스모크까지 성공했다.
+>
+> 마지막 병합 #90(`bdb74a5`, 2026-11-01)은 이미지 빌드까지 성공하고 deploy 잡의 `Verify SSH connectivity (fail fast)` 단계에서 실패했다(실행 41294656016). 배포 대상인 Oracle 인스턴스는 2026-12-06 기준 아직 만들어지지 않았다(§1B). 서버가 생기면 그 실행을 재실행한다. 그 뒤 develop이 다시 앞서 있으므로(2026-12-06 기준 9커밋) 다음 develop → main은 오너 확인을 받아 따로 낸다. 아래 절차는 매 릴리스에 그대로 쓴다.
 
 ### 병합 전 (순서대로)
 
-1. **노트북 WireGuard 터널 Deactivate.** CI 러너가 같은 피어 키를 쓰므로 켜둔 채 배포하면 터널 개설 단계에서 실패한다. (근본 해결: CI 전용 피어 신규 발급 — §0)
+1. **(저장소 변수 `DEPLOY_NETWORK`가 `direct`가 아닐 때만) 노트북 WireGuard 터널 Deactivate.** CI 러너가 같은 피어 키를 쓰므로 켜둔 채 배포하면 터널 개설 단계에서 실패한다. (근본 해결: CI 전용 피어 신규 발급 — §0) Oracle 서버는 `direct`(2026-12-06 확인)라 터널 단계가 건너뛰어지므로(`deploy.yml:139,274`) 할 일이 없다.
 2. **Supabase 스키마 생성** (SQL Editor에서 1회):
    ```sql
    CREATE SCHEMA IF NOT EXISTS ssa;
@@ -227,10 +226,10 @@ sudo chmod 700 /opt/ssa/secrets
 #    compose 대신 docker로 본다. compose 파일은 IMAGE_TAG가 없으면 ps도 보간 단계에서 실패한다
 docker ps --filter name=ssa-
 
-# 2) Flyway가 실제로 돌았는지 — 이 릴리스의 최대 미검증 지점
+# 2) Flyway가 실제로 돌았는지: 새 마이그레이션이 있는 릴리스의 최대 미검증 지점
 docker logs ssa-app 2>&1 | grep -i flyway
 #    Supabase SQL Editor: SELECT version, success FROM ssa.flyway_schema_history ORDER BY installed_rank;
-#    기대: V1(baseline) + V2 + V3 전부 success
+#    기대: V1(baseline)부터 V5까지 전부 success(V5까지는 2026-10-02 배포에서 들어갔다). 새 V가 있으면 그것까지
 
 # 3) 인증 게이트 (ADR-0005) — 무토큰은 401이어야 한다
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/lectures/search?keyword=test   # 401 기대
@@ -263,7 +262,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost/lectures/search?keywor
 
 3. **서버 `.env`는 CD가 건드리지 않는다** — `scp`는 `docker-compose.prod.yml`과 `nginx/`만 복사한다(`deploy.yml:163`). 위 §병합 전 3의 값들이 반영돼 있지 않으면 컨테이너가 부팅 실패하거나(DB URL 없음) 조용히 오작동한다(CORS 패턴 없음 → 채팅 403).
 
-> **Flyway가 이 릴리스의 최대 리스크다.** V2·V3는 실 PostgreSQL 16으로 두 pre-state(빈 스키마 / 오타 컬럼 존재)를 검증했지만, **Supabase 세션 풀러의 `search_path`는 로컬에서 재현할 수 없다.** prod Flyway 설정에 `schemas`가 없어 `current_schema()`가 JDBC URL의 `currentSchema=ssa`에 의존하는데, 풀러가 다르게 주면 V2·V3는 **성공을 보고하면서 아무것도 하지 않는다.** 그래서 위 2)의 `flyway_schema_history` 확인이 형식적 절차가 아니다 — 적용 여부를 실제 스키마로 교차 확인할 것:
+> **새 마이그레이션이 있는 릴리스에서는 Flyway가 최대 리스크다.** V2·V3는 실 PostgreSQL 16으로 두 pre-state(빈 스키마 / 오타 컬럼 존재)를 검증했지만, **Supabase 세션 풀러의 `search_path`는 로컬에서 재현할 수 없다.** prod Flyway 설정에 `schemas`가 없어 `current_schema()`가 JDBC URL의 `currentSchema=ssa`에 의존하는데, 풀러가 다르게 주면 V2·V3는 **성공을 보고하면서 아무것도 하지 않는다.** 그래서 위 2)의 `flyway_schema_history` 확인이 형식적 절차가 아니다 — 적용 여부를 실제 스키마로 교차 확인할 것:
 > ```sql
 > SELECT column_name FROM information_schema.columns
 >  WHERE table_schema='ssa' AND table_name='consultation_attendee';
@@ -289,4 +288,4 @@ docker logs -f ssa-app --tail 100          # 단일 JVM (구 3-프로세스에�
 curl -s 'localhost/lectures/search?keyword=a' -o /dev/null -w '%{http_code}\n'   # nginx 경유 — 무토큰이면 401
 ```
 
-메모리 예산(2-프로세스 기준, 옛 서버 8GB에서 잡은 값. 새 서버는 24 GiB지만 서버 관리자의 다른 작업과 공유한다): app 2G + geekchat 1G + Kafka 1G + ZK 0.5G + Redis 0.4G + nginx 0.13G ≈ 5G. DB는 외부 관리형(Supabase)이라 서버 메모리를 쓰지 않는다. 구 3-프로세스 + MySQL×2 구성 대비 여유가 늘었다.
+메모리 상한(2-프로세스, `docker-compose.prod.yml`의 `mem_limit`): app 2048m + geekchat 1024m + Kafka 1024m + ZooKeeper 512m + Redis 384m + nginx 128m = 5120m(5 GiB). 배포 대상인 Oracle A1은 12 GB다(§1B). `mem_limit`은 상한이지 사용량이 아니므로 실제 여유는 서버에서 `free -m`과 `docker stats --no-stream`으로 잰다. DB는 외부 관리형(Supabase)이라 서버 메모리를 쓰지 않는다.

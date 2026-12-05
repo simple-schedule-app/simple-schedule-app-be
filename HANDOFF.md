@@ -6,9 +6,11 @@
 
 2026-10-20 (KST). 기준 커밋: develop `9d77af8`, main `e53fa71`.
 
+2026-12-06: 낡은 줄만 고쳤다(§2 배포 경로, §7 SSE 연결 수, §8 첫 두 행). 나머지는 2026-10-20 기준이다.
+
 ## 2. 프로젝트 한 줄 요약
 
-과외, 강의 수강신청 스케줄 앱 백엔드다. Spring Boot 4.1 / Java 21 모듈러 모놀리스(`app` 단일 JVM = course + notification)와 별도 Kotlin 앱 `geekchat`으로 이뤄진다. 운영 DB는 Supabase PostgreSQL(스키마 `ssa`, `geekchat`)이고, 배포는 main 푸시 → GHCR → WireGuard → SSH compose다. 에이전트 지침의 정본은 [AGENTS.md](AGENTS.md)다.
+과외, 강의 수강신청 스케줄 앱 백엔드다. Spring Boot 4.1 / Java 21 모듈러 모놀리스(`app` 단일 JVM = course + notification)와 별도 Kotlin 앱 `geekchat`으로 이뤄진다. 운영 DB는 Supabase PostgreSQL(스키마 `ssa`, `geekchat`)이고, 배포는 main 푸시 → GHCR → SSH compose다(옛 서버는 WireGuard 경유, Oracle은 저장소 변수 `DEPLOY_NETWORK=direct`로 바로 SSH). 에이전트 지침의 정본은 [AGENTS.md](AGENTS.md)다.
 
 ## 3. 직전 세션들에서 한 일 (2026-10-02 릴리스 이후)
 
@@ -106,14 +108,14 @@ memguard -- ./gradlew --max-workers=2 buildAll                      # CI와 같�
 - 낙관적 락 `@Version`은 Schedule 루트에만 둔다. 자식 엔티티에 두면 Hibernate가 기동하지 못한다.
 - `KafkaEventProducer.produce()`에 `@Transactional`을 붙이지 않는다. 실패 상태 저장이 롤백된다.
 - SSE: `open-in-view: false`를 유지한다. 경로 계약을 바꾸면 [deploy/nginx/conf.d/ssa.conf](deploy/nginx/conf.d/ssa.conf)도 고친다(2026-08-02 SSE 301).
-- SSE는 지금 회원당 커넥션 하나다. 같은 계정의 두 클라이언트(탭 둘, 웹과 Android)는 번갈아 끊긴다. #86 뒤로는 이것이 정상 동작이고, 해결은 #88에서 한다.
+- SSE는 회원당 최대 10개 연결이다(`SseConnectionRegistry.MAX_CONNECTIONS_PER_MEMBER`, #101, 2026-11-03 develop 병합). 넘치면 가장 오래된 연결을 밀어내고, 알림은 그 회원의 모든 연결로 간다. 운영(main)에는 아직 나가지 않았다.
 
 ## 8. 다음 세션에서 할 첫 액션
 
 | 하려는 일 | 첫 행동 |
 |---|---|
-| 서버 준비가 끝나 배포 | 오너 확인 → §5의 2 쿼리로 진행 중 특강 확인 → WireGuard 끄기 → `gh pr merge 90 --merge` → Deploy 실행 결과와 스모크 401 확인 → [deploy/README.md](deploy/README.md) §1의 "확인" 절 |
-| 첫 Oracle 배포가 끝남(#88 착수) | [docs/superpowers/plans/2026-10-15-sse-multi-connection.md](docs/superpowers/plans/2026-10-15-sse-multi-connection.md)를 읽고 Task 1부터(Native, 2026-10-23 승인) |
+| 서버 준비가 끝나 배포 | #90은 2026-11-01에 병합됐고(`bdb74a5`) 그 Deploy 실행(41294656016)이 SSH 단계에서 실패했다. 오너 확인 → §5의 2 쿼리로 진행 중 특강 확인 → 그 실행 재실행(`DEPLOY_NETWORK=direct`라 WireGuard는 끌 것이 없다) → 스모크 401 확인 → [deploy/README.md](deploy/README.md) §1의 "확인" 절 |
+| 첫 Oracle 배포가 끝남 | SSE 다중 연결(계획 #88)은 #101로 develop에 들어갔다. develop이 main보다 앞선 커밋을 오너 확인 뒤 다음 릴리스로 낸다 |
 | 터널 ① 구현 승인됨 | [docs/superpowers/plans/2026-10-04-tunnel-launch-seams.md](docs/superpowers/plans/2026-10-04-tunnel-launch-seams.md)의 ① |
 | 특강 정원 키 재적재 도구 | `SpecialLectureRedisClient.initializeSpecialLecture`와 신청 수 집계를 묶는 일회성 절차부터 설계 |
 | 부채 정리 | §5의 4 목록에서 하나를 골라 계획부터 |
