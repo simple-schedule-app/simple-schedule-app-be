@@ -66,7 +66,7 @@
 - **사실**: ADR-0006 결정 7은 "P2 이후는 Stage 4 뒤"였다(`:90-94`). 오너가 2026-12-05에 이를 덮어썼다(geekchat을 흡수하지 않고 별도 컨테이너로 둔 채 공개 전에 진행). 같은 ADR의 결정 4(새 단일 시크릿, HS512)와 결정 9(geekchat DDL은 SSA Flyway)는 "흡수 뒤 한 프로세스"를 전제로 쓰였다.
 - **전환기 0의 조건**(셋 다 참이어야 한다):
   1. 실사용자가 없다. M9의 건수 SQL과 오너 확인으로 판정한다.
-  2. 운영 Web에 외부 사용자가 닿지 않는다(도메인과 터널 공개 전). 오너 확인.
+  2. 외부에서 열 수 있는 Web 빌드가 운영 BE에 붙어 있지 않다. 도메인이 없어도 Vercel의 `*.vercel.app` 주소는 공개이므로, 도메인 공개 여부가 아니라 "공개 주소의 Web이 운영 BE를 부르는가"를 오너가 확인한다. 지금은 서버가 없어서 참이지만, 서버가 생긴 뒤에는 따로 확인해야 한다.
   3. Android가 출시되지 않았다(스토어 미등록).
 - **실현 방법**: Web은 BE와 따로 배포되므로 한 릴리스 창 안에서 순서를 지킨다.
   1. geekchat이 옛 GeekChat 토큰과 SSA 토큰을 함께 받는다.
@@ -91,7 +91,8 @@
 
 ### M3. 클레임과 geekchat 사용자 매핑
 
-- **클레임(추천)**: `sub` = account id 문자열, `memberId`(호환, SSA 컨트롤러 계약 유지), `role`(SSA 역할), `iss`, `iat`, `exp`, `kid`. SSA의 `@Auth Long`은 지금 파서로 그대로 동작한다(`TokenService.java:46-63`, account id = member id, `AccountRegistrationAdapter.java:27-35`).
+- **클레임(추천)**: `sub` = account id 문자열, `memberId`(호환, SSA 컨트롤러 계약 유지), `role`(SSA 역할), `username`(account username, M6의 JIT용), `iss`, `iat`, `exp`. `kid`는 클레임이 아니라 JOSE 헤더에 둔다. SSA의 `@Auth Long`은 지금 파서로 그대로 동작한다(`TokenService.java:46-63`, account id = member id, `AccountRegistrationAdapter.java:27-35`).
+- **발급 지점**: `TokenService.createToken(memberId, role)`에 username을 더해야 하므로 발급하는 네 곳이 모두 바뀐다. 로그인(`MemberController.java:31`)과 가입 세 곳(`StudentController.java:45`, `TutorController.java:42`, `ParentController.java:33`).
 - **geekchat 매핑**:
   - (a) 추천: `JwtAuthenticationFilter`와 WS 핸드셰이크에서 `users.account_id = sub`로 `users`를 찾아 principal을 지금처럼 `users.id`로 둔다. ADR-0006 결정 1(FK는 `users.id` 유지)과 맞고, 바뀌는 곳은 필터, WS 핸들러(`ChatWebSocketHandler.kt:54`), 그리고 principal을 쓰는 `AuthController`, `UserController`다.
   - (b) 기각: FK 컬럼을 account id로 바꾼다. FK 5개와 메시지 이력을 다시 써야 하고(ADR-0006 기각 대안 3과 같은 이유), `bigint`와 UUID 문자열 타입도 다르다.
@@ -146,7 +147,7 @@
 - **순서(추천)**:
   1. `users.account_id`에 UNIQUE 인덱스를 만든다(NULL은 여러 개 허용). M3 조회와 M6 경합 방어가 여기에 기댄다. 병합 구현의 첫 마이그레이션이다.
   2. M9 결정대로 연결할 행을 연결한다(아래).
-  3. V5는 다시 돌지 않으므로 새 멱등 마이그레이션이 남은 미연결 행에 GeekChat 출신 account를 만든다(V5의 3단계와 같은 규칙). 단 2에서 연결 후보로 남겨 둔 행은 건드리지 않는다. 먼저 별도 account를 만들어 버리면 나중 연결이 두 계정의 병합이 된다.
+  3. V5는 다시 돌지 않으므로 새 멱등 마이그레이션이 남은 미연결 행에 GeekChat 출신 account를 만든다(V5의 3단계와 같은 규칙). 단 2에서 연결 후보로 남겨 둔 행은 건드리지 않는다. 먼저 별도 account를 만들어 버리면 나중 연결이 두 계정의 병합이 된다. 오너가 "같은 사람이 아니다"로 판정한 후보는 은퇴(M9(a))시키거나 `username`을 NULL로 둔 account를 만든다. 그대로 만들면 같은 username의 SSA account와 부딪혀 `uk_account_username`(V4) 때문에 마이그레이션이 실패한다.
   4. NOT NULL은 마지막이다(ADR-0006 P4). 미연결 0건을 쿼리로 확인한 뒤, 별도 승인으로 한다. cross-schema FK(`geekchat.users.account_id` → `ssa.account.id`)는 두 스키마의 이력을 묶으므로 넣지 않고, 고아 점검 쿼리로 대신한다.
 
 ### M9. GeekChat 전용 계정 처리 (오너 결정, 건수 먼저)
@@ -200,6 +201,7 @@ GROUP BY c.kind, c.status ORDER BY 1, 2;
 
 - **추천 (B)**. 오케스트레이터 검증 공백(geekchat 스키마 정본 없음)을 닫고, 배포 순서 문제를 없앤다. 이번 병합의 geekchat 쪽 변경(UNIQUE, NOT NULL)은 엔티티 컬럼 추가 없이도 되므로 (A)로도 진행은 가능하다. 그래서 (B) 도입은 병합의 선행 조건이 아니라 병합 첫 단계에 같이 넣는 것을 권한다.
 - **(B)의 기준선 확인**: 운영 덤프와 엔티티의 기대 스키마(로컬 Postgres 16에서 `create`로 띄운 것)를 같은 `information_schema` 쿼리로 비교한다. SSA의 `SchemaBaselineValidationTest`와 같은 테스트를 geekchat에도 둔다.
+- **(B)의 설정 필수 사항**: [deploy/README.md](../../deploy/README.md) §5가 적은 위험(Flyway에 `schemas`가 없으면 Supabase 풀러의 `search_path`에 기대어, 성공을 보고하면서 아무것도 하지 않을 수 있다)을 geekchat도 그대로 물려받는다. geekchat도 `currentSchema=${DB_SCHEMA:geekchat}`에 기대기 때문이다(`geekchat/app/src/main/resources/application.yml:19`). 그래서 `spring.flyway.schemas`와 `default-schema`를 `geekchat`으로 명시하고, 이력 테이블도 `geekchat` 스키마에 둔다. 테스트 프로파일(H2 `create-drop`)에서는 SSA처럼 Flyway를 끈다.
 - **틀리면**: (B)의 기준선이 운영과 다르면 첫 기동에서 Flyway나 `validate`가 실패한다. 되돌리기는 `spring.flyway.enabled=false`와 이전 이미지다. 운영에서 기준선은 BASELINE으로만 기록되고 실행되지 않는다.
 
 ### M11. 닫을 geekchat 경로와 남길 것
@@ -218,7 +220,7 @@ GROUP BY c.kind, c.status ORDER BY 1, 2;
 
 ### M12. 기존 테스트 수정 승인 요청
 
-geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 테스트 파일은 승인 없이 고치지 않으므로, 대체 방식과 함께 한 번에 승인을 받는다.
+geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은 경로와 클래스 이름 grep으로 찾은 것이라, 구현 때 전체 테스트 실행으로 빠진 파일이 없는지 확정한다. 테스트 파일은 승인 없이 고치지 않으므로, 대체 방식과 함께 한 번에 승인을 받는다. 목록 밖의 파일이 더 깨지면 그 파일도 다시 승인을 받는다.
 
 | 파일(`geekchat/app/src/test/kotlin/com/geekchat/server/`) | 의존 | 제안 |
 |---|---|---|
@@ -233,6 +235,8 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 테스트 파
 
 ## 3. 클라이언트 영향
 
+근거 기준: Web `origin/main` `0fdef11`, Android `origin/main` `c4b0ad2`(2026-12-06에 읽음). 두 저장소는 따로 움직이므로 줄 번호는 이 커밋 기준이다. Web의 미병합 브랜치 `fix/chat-bridge-ssa-relogin`이 인용한 브리지 파일(`lib/chat-bridge.ts`, `lib/chat-client.ts`)을 고친다.
+
 | | Web | Android |
 |---|---|---|
 | 지금 | SSA 로그인 뒤 자동 브리지로 GeekChat 토큰 쌍 | 채팅 탭에서 GeekChat 아이디로 따로 로그인 |
@@ -243,7 +247,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 테스트 파
 | 테스트 | 브리지와 채팅 토큰을 참조하는 테스트 다수(Web 세션이 목록 보유) | 채팅 인증 테스트 4개 |
 
 - 클라이언트 변경은 각 앱 세션이 맡는다. BE는 계약(토큰 출처, WS 쿼리, 오류 프레임)을 오케스트레이터 API 계약 문서로 넘긴다.
-- Web의 미병합 브랜치(`fix/chat-bridge-ssa-relogin`)는 브리지를 고치는 것이라 병합 뒤 쓸모가 없어질 수 있다. Web 세션이 판단한다.
+- 그 미병합 브랜치는 브리지를 고치는 것이라 병합 뒤 쓸모가 없어질 수 있다. Web 세션이 판단한다.
 
 ## 4. 단계와 롤백
 
@@ -267,7 +271,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 테스트 파
 
 | 레벨 | 케이스 |
 |---|---|
-| SSA 단위 | 발급 토큰에 `sub` = account id, `memberId`, `role`, `iss`, `kid`가 있다. 옛 HS512 토큰도 전환 기간에 통과하고, 기간 뒤 거부된다 |
+| SSA 단위 | 발급 토큰에 `sub` = account id, `memberId`, `role`, `username`, `iss`가 있고 헤더에 `kid`가 있다. 로그인과 가입 세 곳이 모두 같은 형식으로 발급한다. 옛 HS512 토큰도 전환 기간에 통과하고, 기간 뒤 거부된다 |
 | geekchat 단위 | SSA 공개키로 검증 통과. `iss`가 다르거나 서명 키가 다르면 거부. 옛 GeekChat 토큰은 S5 뒤 거부. `role` 클레임과 무관하게 `users.role`로 권한이 정해진다 |
 | geekchat 통합 | `account_id`로 사용자를 찾아 principal이 `users.id`. 없는 account면 JIT로 한 번만 생성(동시 첫 요청 두 개에도 행 하나). username 충돌이면 NULL로 생성 |
 | WebSocket | SSA 토큰으로 연결, `exp`에 서버가 닫음, 만료 토큰 연결 거부 |
@@ -286,7 +290,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 테스트 파
 
 | # | 결정 | 추천 |
 |---|---|---|
-| M1 | 전환기 0(한 릴리스 창) 여부. 조건 셋(실사용자 없음, Web 비공개, Android 미출시) 확인 | 조건이 참이면 0 |
+| M1 | 전환기 0(한 릴리스 창) 여부. 조건 셋(실사용자 없음, 공개 주소의 Web이 운영 BE에 붙지 않음, Android 미출시) 확인 | 조건이 참이면 0 |
 | M2 | 서명: 공유 HS512 / Ed25519 | Ed25519 |
 | M4 | 병합 단계 토큰 수명: 24시간 유지 / 15분 + refresh 동시 | 24시간 유지, refresh는 공개 전 별도 계획 |
 | M5 | WS 토큰: nginx 로그 차단 / 티켓 / 첫 프레임 | nginx 로그 차단(병합 단계 필수) |
