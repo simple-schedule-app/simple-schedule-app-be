@@ -11,9 +11,8 @@ import java.util.Optional;
 public interface FcmTokenRepository {
 
     /**
-     * 새 토큰을 넣거나 기존 행을 고친다. 같은 토큰을 다른 요청이 먼저 넣었으면(동시 등록에 진 경우)
-     * {@link DuplicateFcmTokenException}을 던진다. 실패한 시도는 그 시도의 트랜잭션과 함께 끝나므로
-     * 호출자는 바깥 트랜잭션 없이 다시 읽어 소유자를 맞춘다(PostgreSQL은 제약 위반 뒤 트랜잭션 전체를 abort한다).
+     * 새 토큰을 넣거나 기존 행을 고친다. 같은 토큰이 이미 있어 넣지 못하면 {@link DuplicateFcmTokenException}을 던지고,
+     * 그 시도는 반영되지 않는다. 호출자는 다시 읽어 소유자를 맞춘다.
      */
     FcmToken save(FcmToken fcmToken);
 

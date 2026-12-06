@@ -6,8 +6,11 @@ import com.example.simplescheduleapp.fcm.domain.FcmTokenRepository;
 import com.google.firebase.messaging.FirebaseMessaging;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
@@ -36,13 +39,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @Testcontainers
 @SpringBootTest
+@ExtendWith(OutputCaptureExtension.class)
 @EmbeddedKafka(partitions = 1)
 @TestPropertySource(properties = {
         "spring.kafka.producer.bootstrap-servers=${spring.embedded.kafka.brokers}",
         "spring.kafka.consumer.bootstrap-servers=${spring.embedded.kafka.brokers}",
         "spring.flyway.enabled=true",
         "spring.flyway.locations=classpath:db/migration",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        // 운영(application-prod.yml)과 같은 드라이버 속성. 위반 로그에 토큰 값이 남지 않는지 여기서 확인한다.
+        "spring.datasource.hikari.data-source-properties.logServerErrorDetail=false"
 })
 class FcmTokenRegistrationPostgresTest {
 
@@ -69,8 +75,8 @@ class FcmTokenRegistrationPostgresTest {
     private JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("같은 토큰을 먼저 넣은 쪽이 커밋하면, 기다리던 등록은 UNIQUE 위반 뒤 다시 읽어 그 행의 회원만 옮긴다")
-    void 동시_등록에_진_쪽이_회원을_옮긴다() throws Exception {
+    @DisplayName("같은 토큰을 먼저 넣은 쪽이 커밋하면, 기다리던 등록은 UNIQUE 위반 뒤 다시 읽어 그 행의 회원만 옮긴다. 위반 로그에 토큰 값은 없다")
+    void 동시_등록에_진_쪽이_회원을_옮긴다(CapturedOutput output) throws Exception {
         String token = "race-token";
         CompletableFuture<Void> second;
         try (Connection first = dataSource.getConnection()) {
@@ -90,6 +96,9 @@ class FcmTokenRegistrationPostgresTest {
 
         assertThat(jdbc.queryForList("SELECT member_id FROM fcm_token WHERE fcm_token = ?", Long.class, token))
                 .containsExactly(2L);
+        // 위반이 실제로 로그에 남았는지 먼저 본다(양성 대조). 그래야 아래의 "토큰 없음"이 로그가 아예 없어서 통과하는 게 아니다.
+        assertThat(output.getAll()).contains("uk_fcm_token_fcm_token");
+        assertThat(output.getAll()).doesNotContain(token);
     }
 
     @Test

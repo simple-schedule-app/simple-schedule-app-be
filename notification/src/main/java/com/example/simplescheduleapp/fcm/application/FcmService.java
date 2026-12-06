@@ -1,9 +1,11 @@
 package com.example.simplescheduleapp.fcm.application;
 
+import com.example.simplescheduleapp.common.exception.ApplicationException;
 import com.example.simplescheduleapp.fcm.application.port.out.FcmFailureRecorder;
 import com.example.simplescheduleapp.fcm.domain.DuplicateFcmTokenException;
 import com.example.simplescheduleapp.fcm.domain.FcmToken;
 import com.example.simplescheduleapp.fcm.domain.FcmTokenRepository;
+import com.example.simplescheduleapp.fcm.exception.FcmTokenExceptionCode;
 import com.example.simplescheduleapp.fcm.infrastructure.FcmApiFutureCallback;
 import com.example.simplescheduleapp.fcm.infrastructure.FcmMessageSender;
 import com.google.api.core.ApiFuture;
@@ -29,6 +31,9 @@ import java.util.Optional;
 @Service
 public class FcmService {
 
+    /** {@code fcm_token.fcm_token} 열 길이(varchar(255), V1). FCM 토큰은 이보다 짧다. */
+    private static final int MAX_TOKEN_LENGTH = 255;
+
     private final FcmTokenRepository fcmTokenRepository;
     private final FcmFailureRecorder fcmFailureRecorder;
     private final FcmMessageSender fcmMessageSender;
@@ -39,8 +44,13 @@ public class FcmService {
      *
      * <p>트랜잭션을 열지 않는다. 같은 토큰의 동시 등록에 지면 저장소의 그 시도만 롤백되고({@link DuplicateFcmTokenException}),
      * 새로 읽어 소유자를 맞춘다. 바깥 트랜잭션이 있으면 PostgreSQL이 위반 뒤 트랜잭션 전체를 abort해 다시 읽을 수 없다.
+     *
+     * <p>빈 토큰은 UNIQUE 하나를 모든 요청이 나눠 가져 회원 사이를 오가고, 열 길이를 넘는 토큰은 저장에서 500이 되므로 먼저 400으로 거절한다.
      */
     public void addFcmToken(Long memberId, String fcmToken) {
+        if (fcmToken == null || fcmToken.isBlank() || fcmToken.length() > MAX_TOKEN_LENGTH) {
+            throw new ApplicationException(FcmTokenExceptionCode.FCM_TOKEN_INVALID);
+        }
         try {
             register(memberId, fcmToken);
         } catch (DuplicateFcmTokenException lostRace) {
