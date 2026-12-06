@@ -161,7 +161,7 @@ class NotificationIntegrationTest {
         void SSE_미연결_및_FCM_전송_실패_시_최종적으로_실패_알림을_DB에_저장한다() {
             // given
             FcmToken fcmToken = new FcmToken(TARGET_MEMBER_ID, "test-token");
-            given(fcmTokenRepository.getByMemberId(TARGET_MEMBER_ID)).willReturn(fcmToken);
+            given(fcmTokenRepository.findAllByMemberId(TARGET_MEMBER_ID)).willReturn(List.of(fcmToken));
             KafkaLectureEventMessage message = KafkaLectureEventMessage.create(
                     "total-fail-uuid", LectureEventType.LECTURE_UPDATED, LECTURE_ID, null, 10L, "테스트 강의", "강의가 수정되었습니다");
 

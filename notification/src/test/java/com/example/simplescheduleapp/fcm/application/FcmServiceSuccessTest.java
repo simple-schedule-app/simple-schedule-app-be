@@ -17,6 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -51,7 +53,7 @@ class FcmServiceSuccessTest extends ApplicationTest {
         fcmToken = new FcmToken(studentId, "test-token");
         event = new FcmSendRequest(tutorId, studentId, "제목", "내용");
 
-        given(fcmTokenRepository.getByMemberId(studentId)).willReturn(fcmToken);
+        given(fcmTokenRepository.findAllByMemberId(studentId)).willReturn(List.of(fcmToken));
     }
 
     @Test
@@ -70,7 +72,7 @@ class FcmServiceSuccessTest extends ApplicationTest {
     void FCM_비동기_전송에_성공하면_실패_알림을_저장하지_않는다() {
         // given
         FcmToken fcmToken = new FcmToken(studentId, "test-token");
-        given(fcmTokenRepository.getByMemberId(studentId)).willReturn(fcmToken);
+        given(fcmTokenRepository.findAllByMemberId(studentId)).willReturn(List.of(fcmToken));
         ArgumentCaptor<ApiFutureCallback<String>> callbackCaptor = ArgumentCaptor.forClass(ApiFutureCallback.class);
 
         try (MockedStatic<FirebaseMessaging> fbMock = mockStatic(FirebaseMessaging.class);

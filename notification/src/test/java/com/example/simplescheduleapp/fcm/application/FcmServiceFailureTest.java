@@ -19,6 +19,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -54,14 +56,14 @@ public class FcmServiceFailureTest extends ApplicationTest {
         fcmToken = new FcmToken(studentId, "test-token");
         event = new FcmSendRequest(tutorId, studentId, "제목", "내용");
 
-        given(fcmTokenRepository.getByMemberId(studentId)).willReturn(fcmToken);
+        given(fcmTokenRepository.findAllByMemberId(studentId)).willReturn(List.of(fcmToken));
     }
 
     @Test
     void FCM_비동기_전송에_실패하면_실패_알림을_DB에_저장한다() {
         // given
         FcmToken fcmToken = new FcmToken(studentId, "test-token");
-        given(fcmTokenRepository.getByMemberId(studentId)).willReturn(fcmToken);
+        given(fcmTokenRepository.findAllByMemberId(studentId)).willReturn(List.of(fcmToken));
 
         ArgumentCaptor<ApiFutureCallback<String>> callbackCaptor = ArgumentCaptor.forClass(ApiFutureCallback.class);
 
@@ -84,28 +86,26 @@ public class FcmServiceFailureTest extends ApplicationTest {
         }
     }
 
+    // 스펙 변경(docs/plans/fcm-token-registration.md 4.3, 2026-12-06 승인): 토큰이 없으면 보낼 곳이 없는 것이지
+    // 실패가 아니다. 실패로 남기면 재시도 스케줄러가 토큰이 생길 때까지 의미 없는 시도를 반복한다(F6).
     @Test
-    void FCM_토큰이_없으면_즉시_실패_처리하고_DB에_저장한다() {
+    void FCM_토큰이_없으면_보내지_않고_실패로_저장하지_않는다() {
         // given
-        given(fcmTokenRepository.getByMemberId(2L)).willReturn(null);
+        given(fcmTokenRepository.findAllByMemberId(2L)).willReturn(List.of());
 
         // when
         fcmService.sendFcmNotification(event);
 
         // then
         verify(firebaseMessaging, never()).sendAsync(any(Message.class));
-
-        ArgumentCaptor<FailedNotification> captor = ArgumentCaptor.forClass(FailedNotification.class);
-        verify(failedNotificationRepository).save(captor.capture());
-        assertThat(captor.getValue().getTargetId()).isEqualTo(2L);
-        assertThat(captor.getValue().getFailReason()).isEqualTo(FcmTokenExceptionCode.FCM_TOKEN_NOT_FOUND.getMessage());
+        verify(failedNotificationRepository, never()).save(any());
     }
 
     @Test
-    void FCM_토큰이_없으면_즉시_실패_처리하고_DB에_저장한다_호출_1회() {
+    void FCM_토큰이_없으면_보내지_않고_실패로_저장하지_않는다_호출_0회() {
         // given
         FcmSendRequest event = new FcmSendRequest(tutorId, studentId, "제목", "내용");
-        given(fcmTokenRepository.getByMemberId(studentId)).willReturn(null); // 토큰이 없는 상황
+        given(fcmTokenRepository.findAllByMemberId(studentId)).willReturn(List.of()); // 토큰이 없는 상황
 
         // when
         fcmService.sendFcmNotification(event);
@@ -114,11 +114,7 @@ public class FcmServiceFailureTest extends ApplicationTest {
         // FCM 전송(sendAsync) 자체가 호출되지 않았는지 검증
         verify(firebaseMessaging, never()).sendAsync(any(Message.class));
 
-        // 실패 알림이 즉시 DB에 저장되었는지 검증
-        ArgumentCaptor<FailedNotification> failedNotificationCaptor = ArgumentCaptor.forClass(FailedNotification.class);
-        verify(failedNotificationRepository, times(1)).save(failedNotificationCaptor.capture());
-
-        assertThat(failedNotificationCaptor.getValue().getTargetId()).isEqualTo(studentId);
-        assertThat(failedNotificationCaptor.getValue().getFailReason()).isEqualTo(FcmTokenExceptionCode.FCM_TOKEN_NOT_FOUND.getMessage());
+        // 실패 알림을 남기지 않는지 검증
+        verify(failedNotificationRepository, times(0)).save(any());
     }
 }

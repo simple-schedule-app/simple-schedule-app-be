@@ -1,7 +1,7 @@
-# FCM 기기 토큰 등록과 발송 바로잡기 (전체 검토 B1) - 계획만
+# FCM 기기 토큰 등록과 발송 바로잡기 (전체 검토 B1)
 
-> 상태: 계획. 구현하지 않았다. 마이그레이션이 들어가므로 오너 결정(아래 "결정할 것")과 리뷰를 거친 뒤 구현 PR을 연다.
-> 기준 코드: develop `39ad440` (2026-12-06).
+> 상태: 1단계 구현(2026-12-06, V6). 2단계와 3단계는 계획. 오너 결정은 D1(a), D2(a), D3(a), D4(b).
+> 기준 코드: develop `39ad440` (2026-12-06). 1단계 구현 기준은 develop `60c235a`.
 
 ## 1. 문제
 
@@ -56,6 +56,7 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR member_id IS NULL;
 
 - 토큰으로 찾아서 없으면 INSERT, 있으면 `member_id`만 갱신하고, 같으면 아무것도 하지 않는다. 포그라운드마다 오는 등록(F9)은 쓰기 없이 끝난다.
 - 동시에 같은 토큰이 두 번 오면 하나가 UNIQUE 위반을 낸다. PostgreSQL은 위반이 난 트랜잭션을 abort하므로 **재시도는 새 트랜잭션에서** 한 번 한다(서비스 메서드 바깥에서 잡거나 `REQUIRES_NEW`). `IDENTITY` 키라 INSERT는 `save` 시점에 바로 나가므로 위반을 그 자리에서 잡을 수 있다.
+- 구현(1단계): 등록 서비스는 트랜잭션을 열지 않아 저장소 호출마다 자기 트랜잭션을 쓴다. 저장소 포트의 `save`가 UNIQUE 위반을 `DuplicateFcmTokenException`으로 알리면 서비스가 한 번 다시 읽어 소유자를 맞춘다. JPA 경로에서 Spring은 이 위반을 `DuplicateKeyException`이 아니라 일반 `DataIntegrityViolationException`으로 바꾸므로(PostgreSQL 실측), 어댑터는 Hibernate가 판정한 제약 종류(UNIQUE)로 가린다.
 - 방식은 "결정할 것" D2에서 고른다.
 
 ### 4.3 발송: 회원의 모든 토큰으로
@@ -101,7 +102,7 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR member_id IS NULL;
 
 | 단계 | 내용 | 검증 | 되돌리기 |
 |---|---|---|---|
-| 1 (BE, 마이그레이션) | V6(4.4 1~3, D3a면 4까지), 엔티티 UNIQUE, 토큰 기준 upsert, `findAllByMemberId`로 모든 토큰에 발송, 토큰 없음은 조용히 끝냄 | 아래 테스트 + 운영 사전 확인 쿼리 재실행(중복 0) | 앱은 revert, V6는 백업 복원(지운 행은 중복뿐) |
+| 1 (BE, 마이그레이션) | V6(4.4 1~4), 엔티티 UNIQUE, 토큰 기준 upsert, `findAllByMemberId`로 모든 토큰에 발송, 토큰 없음은 조용히 끝냄. 재시도도 모든 토큰으로 가고, 토큰이 없으면 실패 기록을 지운다 | 아래 테스트 + 운영 사전 확인 쿼리 재실행(중복 0) | 이미지를 되돌리기 **전에** `ALTER TABLE fcm_token DROP CONSTRAINT uk_fcm_token_fcm_token;`. 옛 코드는 같은 토큰을 매번 INSERT하므로 UNIQUE가 남아 있으면 등록이 실패한다. 지운 행은 V6 전 백업에서 |
 | 2 (BE) | 토큰별 실패 처리, 무효 토큰 삭제, 토큰별 재시도 | 오류 코드별 단위 테스트 | revert(스키마는 1단계에서 이미 반영) |
 | 3 (BE + Android, Web 정리) | `PUT`/`DELETE /fcm/token`, Android 로그아웃 해제와 등록 시점 정리, 이후 `GET` 제거. `GET` 제거 때 Web의 쓰이지 않는 `registerFcmToken`과 그 테스트도 정리(4.5) | Android 에뮬레이터 수신 확인 | 엔드포인트 추가만이라 `GET`을 지우기 전까지는 revert로 충분 |
 
@@ -110,7 +111,8 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR member_id IS NULL;
 - **단위(서비스):** 같은 토큰 재등록은 쓰기 0회, 다른 회원의 같은 토큰은 회원만 바뀜, 토큰 없음은 예외와 실패 기록 없이 끝남, 토큰 둘이면 두 번 발송, 무효 토큰 오류면 그 행 삭제.
 - **JPA(H2):** 엔티티 UNIQUE가 걸려 같은 토큰 두 번째 INSERT가 실패한다.
 - **PostgreSQL(Testcontainers):** V6를 중복 데이터 위에 돌려 행 수와 남는 행을 확인한다. 같은 토큰 동시 등록 두 건이 행 하나로 끝난다. 네이티브 SQL이나 마이그레이션은 H2만으로 검증하지 않는다(AGENTS.md).
-- **회귀:** B10 대체 경로(`SseFallbackRedisIntegrationTest`), FCM 재시도(`NotificationRetryTimeoutTest`)가 새 포트로 그대로 통과한다.
+- **회귀:** FCM 재시도(`NotificationRetryTimeoutTest`, `NotificationRetrySchedulerFailureTest`)는 재시도 반환형을 그대로 둬서 수정 없이 통과한다. B10 대체 경로(`SseFallbackRedisIntegrationTest`)와 `NotificationIntegrationTest`, `FcmServiceSuccessTest`, `FcmServiceFailureTest`는 옛 포트(`getByMemberId`)를 stub하므로 그대로는 통과하지 못한다. 처음 이 절에 "그대로 통과"라고 적은 것은 틀렸다. 1단계에서 승인을 받아 stub 이름만 바꿨고, `FcmServiceFailureTest`의 "토큰이 없으면 실패를 저장한다" 두 건은 4.3대로 스펙을 뒤집었다. V6 때문에 `SchemaBaselineValidationTest`의 버전 목록에 6을 더했다.
+- **1단계에서 남긴 것:** 기기 하나만 실패해도 실패 기록에 토큰이 없어 재시도는 모든 기기로 다시 간다(중복 수신 가능). 기기마다 콜백이 따로 기록하므로 기기 N개가 모두 실패하면 기록도 N개다. 2단계(D3(a))에서 토큰별로 바꾼다.
 
 ## 8. 운영 체크리스트
 
