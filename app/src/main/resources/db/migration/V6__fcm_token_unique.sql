@@ -14,8 +14,9 @@
 --   빠뜨리면 기동 검사(ddl-auto validate)는 UNIQUE를 보지 않아 그대로 뜨고, 경합 방어가 꺼지며, 행이 둘인 토큰의 등록은 조회에서 실패한다.
 
 -- 1. 쓸 수 없는 행: 토큰이 없거나 비었으면 보낼 수 없고, 회원이 없으면 주인을 정할 수 없다.
---    빈 토큰을 남기면 UNIQUE 하나를 여러 회원이 나눠 가진다. 등록 코드도 빈 토큰을 받지 않는다
-DELETE FROM fcm_token WHERE fcm_token IS NULL OR btrim(fcm_token) = '' OR member_id IS NULL;
+--    빈 토큰을 남기면 UNIQUE 하나를 여러 회원이 나눠 가진다. 등록 코드도 빈 토큰을 받지 않는다(isBlank).
+--    btrim은 공백(0x20)만 자르므로 탭과 개행까지 보려면 정규식 [[:space:]]를 쓴다
+DELETE FROM fcm_token WHERE fcm_token IS NULL OR fcm_token ~ '^[[:space:]]*$' OR member_id IS NULL;
 
 -- 2. 같은 토큰은 가장 최근 등록(fcm_id 최대) 하나만 남긴다. 두 회원이 같은 토큰을 가졌다면 마지막 등록자가 남는다.
 --    한 기기에서 계정을 바꾼 경우이며, 등록 코드의 "회원 이동"과 같은 결과다

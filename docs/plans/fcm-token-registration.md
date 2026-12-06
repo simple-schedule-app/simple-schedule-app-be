@@ -42,7 +42,7 @@ SELECT member_id, COUNT(*) AS rows, COUNT(DISTINCT fcm_token) AS tokens
 FROM ssa.fcm_token GROUP BY member_id HAVING COUNT(*) > 1;
 
 -- 쓸 수 없는 행(V6 1단계가 지운다)
-SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR btrim(fcm_token) = '' OR member_id IS NULL;
+SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR fcm_token ~ '^[[:space:]]*$' OR member_id IS NULL;
 ```
 
 ## 4. 설계

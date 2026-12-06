@@ -49,6 +49,7 @@ class FcmTokenMigrationTest {
         // 빈 토큰은 보낼 수 없고, 남겨 두면 UNIQUE 하나를 여러 회원이 나눠 갖는다
         insertToken(jdbc, 8, "", 300L);
         insertToken(jdbc, 9, "   ", 400L);
+        insertToken(jdbc, 10, "\t\n", 500L);
 
         flyway(dataSource).load().migrate();
 
@@ -56,9 +57,9 @@ class FcmTokenMigrationTest {
                 "SELECT fcm_id || ':' || fcm_token || ':' || member_id FROM fcm_token ORDER BY fcm_id", String.class))
                 .containsExactly("3:shared:200", "4:phone:300", "5:tablet:300");
 
-        assertThatThrownBy(() -> insertToken(jdbc, 10, "phone", 400L)).isInstanceOf(DuplicateKeyException.class);
-        assertThatThrownBy(() -> insertToken(jdbc, 11, null, 400L)).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> insertToken(jdbc, 12, "laptop", null)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insertToken(jdbc, 11, "phone", 400L)).isInstanceOf(DuplicateKeyException.class);
+        assertThatThrownBy(() -> insertToken(jdbc, 12, null, 400L)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insertToken(jdbc, 13, "laptop", null)).isInstanceOf(DataIntegrityViolationException.class);
 
         assertThat(jdbc.queryForList(
                 "SELECT indexname FROM pg_indexes WHERE tablename = 'fcm_token' ORDER BY indexname", String.class))
