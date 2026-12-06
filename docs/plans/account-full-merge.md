@@ -273,6 +273,21 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 - **헬퍼**: 테스트 리소스의 테스트 전용 키 쌍으로 SSA 형식 토큰을 서명하는 `TestTokens`(테스트 소스에만 존재). 운영 코드에는 토큰 발급 경로가 남지 않는다.
 - 새 테스트는 §5에 적었다. 기존 테스트의 검증 의도(방, 초대, WS, 관리자 게이트)는 바꾸지 않는다.
 
+### M13. 탈퇴 수단과 보존 기간 (미결, 관문은 공개 전)
+
+- **사실**:
+  - 지금 탈퇴는 geekchat `POST /auth/withdraw` 하나다. `users` 행을 익명화한다(`User.kt:57-68`). 그런데 자리 표시 nickname이 21자라 20자 컬럼에서 실패할 가능성이 크다(B18, 8절).
+  - SSA에는 탈퇴 API가 없다. `account`에 WITHDRAWN 상태와 익명화 CHECK만 있다(V4). 통합 인증의 탈퇴는 ADR-0006 P3 범위다.
+  - M11대로 S5가 `/auth/withdraw`를 닫으면 어느 쪽에도 탈퇴가 없다.
+  - 보존 기간은 ADR-0006 미결 1로 남아 있다. 9절 4-3의 `retire_backup`도 같은 질문이다.
+- **선택지**:
+  - (a) SSA 탈퇴를 먼저 만든다(P3). `account`를 WITHDRAWN으로 바꾸고 익명화하며, geekchat은 이벤트를 받아 자기 `users` 행을 익명화한다. 대가: S5 앞이나 공개 전에 SSA 작업이 생긴다. 회원(`member`), 수강, 강의 데이터를 탈퇴 때 어떻게 할지도 같이 정해야 한다.
+  - (b) S5에서 geekchat `/auth/withdraw`만 SSA 토큰으로 남긴다. 대가: 채팅만 탈퇴되고 SSA 계정은 남는 반쪽 탈퇴라 사용자에게 뜻이 헷갈린다. B18도 고쳐야 한다.
+  - (c) 공개 전까지 셀프 탈퇴 없이 요청을 오너가 SQL 런북으로 처리한다. 대가: 비공개 테스트 동안만 쓸 수 있다. 계정을 만드는 앱은 앱 안에서 계정 삭제 경로를 요구받는다 [추가 확인 필요: 출시 시점 Google Play 계정 삭제 정책 문구].
+- **추천**: 공개 관문은 (a)다. 그 전 비공개 테스트 기간에는 (c)로 두고 S5에서 geekchat 경로를 닫는다. 보존 기간(ADR-0006 미결 1)은 (a)를 설계할 때 함께 정하고, `retire_backup` 보관 기한도 그 결정을 따른다.
+- **상태**: 미결. 오너가 정하기 전까지 이 계획은 (c)를 전제로 하지 않는다. S5 때까지 정해지지 않으면 S5 PR에서 다시 묻는다.
+- **틀리면**: 공개 뒤 탈퇴 요청을 처리할 수단이 없다. 되돌리기는 (b)처럼 geekchat 경로를 다시 여는 것이다(코드 revert).
+
 ## 3. 클라이언트 영향
 
 근거 기준: Web `origin/main` `0fdef11`, Android `origin/main` `c4b0ad2`(2026-12-06에 읽음). 두 저장소는 따로 움직이므로 줄 번호는 이 커밋 기준이다. Web의 미병합 브랜치 `fix/chat-bridge-ssa-relogin`이 인용한 브리지 파일(`lib/chat-bridge.ts`, `lib/chat-client.ts`)을 고친다.
@@ -339,6 +354,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | M9 | GeekChat 전용 계정: 은퇴 / SSA 가입 뒤 연결 / SSA 로그인 account 기반 전환. 브리지 후보 확정 | 건수를 본 뒤 은퇴, 후보는 본인 것만 확정 |
 | M10 | geekchat 스키마: SSA Flyway 유지 / geekchat 자체 Flyway | geekchat 자체 Flyway |
 | M12 | 기존 테스트 10개 수정 승인(대체 하네스 포함) | 승인 |
+| M13 | 탈퇴 수단과 보존 기간(미결, 관문은 공개 전): SSA 탈퇴 먼저 / geekchat 탈퇴만 남김 / 공개 전까지 SQL 런북 | 공개 관문은 SSA 탈퇴(P3). 그 전에는 SQL 런북, 보존 기간은 P3 설계에서 |
 
 ### 7.1 결정 결과 (2026-12-06, 오케스트레이터 전달)
 
@@ -354,14 +370,15 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | M6 | nickname은 username 기본값 |
 | M9 | 건수를 본 뒤 은퇴 |
 | M10 | geekchat 자체 Flyway |
-| M11 | `/auth/withdraw` 닫기는 미정. 공개 전 탈퇴 수단과 보존 기간에 대한 오너 답을 기다린다 |
-| M12 | 미정. 오너가 BE 창에서 직접 승인할 때까지 기존 테스트를 고치지 않는다 |
+| M11 | `/auth/withdraw` 닫기는 M13을 따른다 |
+| M12 | 미정. 오너가 BE 창에서 직접 승인할 때까지 기존 테스트를 고치지 않는다. BE 창 답(2026-12-06): S5 PR 직전에 목록과 대체 하네스를 보이고 다시 묻는다 |
+| M13 | 미결. 관문은 공개 전 |
 
 ## 8. 범위 밖으로 기록한 것
 
 - **GeekChat link 토큰이 access 토큰으로도 통과한다** [코드 읽기로 확정, 실행 확인은 안 함]: link 토큰은 access와 같은 키로 서명되고 `sub` = 기존 사용자 id를 담는다(`AuthService.kt:184-192`, `JwtTokenProvider.kt:41-52`). `validateToken`은 토큰 종류를 보지 않고 `role`이 없으면 USER로 둔다(`JwtTokenProvider.kt:62-76`). 다만 `POST /auth/link-provider`가 `confirm=true`면 비밀번호 없이 그대로 로그인시키므로(`AuthService.kt:224`, `AuthController.kt:133-145`) 새 권한을 더 주지는 않는다. 진짜 위험은 provider 이메일이 같다는 것만으로 기존 계정에 로그인되는 설계 자체다. OAuth를 닫으면(M11) 함께 사라진다. 그 전에 OAuth가 켜진 배포가 외부에서 닿게 되면 GeekChat OAuth 환경변수를 비운다.
 - **account username 길이**: `account.username`은 `varchar(20)`(V4)인데 `member.username`은 50(`MemberEntity.java:38`, `V1__baseline.sql:43`)이다. 20자를 넘는 SSA 가입은 account 기록에서 실패할 수 있다 [추가 확인 필요: 가입 요청 검증의 길이 상한].
-- **SSA 탈퇴 부재**: M11의 `/auth/withdraw`를 닫으면 어느 쪽에도 탈퇴가 없다. ADR-0006 P3 범위다.
+- **SSA 탈퇴 부재**: 결정 항목 M13으로 옮겼다.
 - **독립 GeekChat 사용자**: 이 계획은 SSA DB의 `ssa.account`와 `geekchat` 스키마의 `users`만 다룬다. geekchat-server-v2 커밋 본문이 적은 별도 GeekChat Supabase 프로젝트(v1 표는 `public`, v2 표는 `chat` 스키마)의 사용자는 범위 밖이다. 넣을지는 오너 결정으로 오케스트레이터 보드에 올라 있다.
 - **geekchat 탈퇴 익명화의 nickname 길이** [코드로 확정, DB 동작은 가정]: `User.anonymize()`가 `deleted_user_` + id 8자 = 21자를 넣는데(`geekchat/user/.../domain/model/User.kt:58`) 컬럼은 길이 20이다(`UserJpaEntity.kt:32`). 운영 컬럼이 엔티티대로 `varchar(20)`이면 `/auth/withdraw`는 Postgres에서 길이 초과로 실패한다. 단위 테스트는 목으로 저장해 이를 잡지 못한다(`AuthServiceTest.kt:266`). 9절 런북은 16자 자리 표시를 쓴다.
 
@@ -376,6 +393,7 @@ Supabase를 Restore한 뒤 한 자리에서 차례로 한다. 1~3은 읽기와 �
 | 정상 연결 1쌍, 은퇴 기대 건수 3 | 연결 1, 은퇴 3, 은퇴 계정의 refresh 삭제, `account` CHECK 통과, 백업 users 3 |
 | GeekChat 출신 account에 연결 시도 | 오류로 중단, `account_link` 0행 |
 | 이미 연결된 사용자를 다시 연결 | 오류로 중단, `account_link` 0행 |
+| 이미 다른 사용자에 연결된 account에 또 연결 | 오류로 중단, `account_link`와 대상 사용자 그대로 |
 | 은퇴 기대 건수가 틀림 | 오류로 중단. 오류 뒤 문장이 계속 실행돼도 `COMMIT`이 롤백이 되어 사용자, 백업 스키마, refresh 모두 그대로 |
 
 1. **건수**: M9의 건수 SQL. 결과 표를 그대로 넘긴다.
@@ -395,7 +413,7 @@ WHERE u.account_id IS NULL
 ORDER BY s.id, u.created_at;
 ```
 
-   - 4-2. 같은 사람으로 확정한 쌍마다 연결. `<account_id>`, `<chat_user_id>`를 4-1의 값으로 바꿔 한 쌍씩 실행한다. 한 account에는 사용자 하나만 연결한다.
+   - 4-2. 같은 사람으로 확정한 쌍마다 연결. `<account_id>`, `<chat_user_id>`를 4-1의 값으로 바꿔 한 쌍씩 실행한다. 한 account에는 사용자 하나만 연결한다. `users.account_id`의 UNIQUE는 S1이 넣으므로 그 전에는 블록이 직접 막는다(이미 다른 사용자에 연결된 account면 중단). 그대로 두면 S1 배포 때 Flyway가 UNIQUE 생성에서 실패한다.
 
 ```sql
 DO $$
@@ -404,6 +422,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM ssa.account
                   WHERE id = <account_id> AND external_uuid IS NULL AND status = 'ACTIVE') THEN
     RAISE EXCEPTION 'link aborted: account % is not an ACTIVE SSA-origin account', <account_id>;
+  END IF;
+  IF EXISTS (SELECT 1 FROM geekchat.users WHERE account_id = <account_id>) THEN
+    RAISE EXCEPTION 'link aborted: account % is already linked to another chat user', <account_id>;
   END IF;
   INSERT INTO ssa.account_link (account_id, external_uuid, status, created_at, confirmed_at)
   VALUES (<account_id>, '<chat_user_id>', 'CONFIRMED', now(), now());
@@ -462,6 +483,13 @@ UPDATE ssa.account a
 COMMIT;
 ```
 
-   - 4-4. 확인: 1의 건수 SQL을 다시 돌린다. ACTIVE 행은 SSA 출신 account에 연결된 것(`linked_other`)만 남아야 한다.
-   - 4-5. `retire_backup` 스키마는 S5가 운영에서 확인된 뒤 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
+   - 4-4. 확인: 1의 건수 SQL을 다시 돌린다. ACTIVE 행은 SSA 출신 account에 연결된 것(`linked_other`)만 남아야 한다. 이어서 `retire_backup`이 Data API로 노출되지 않는지 본다. Supabase 대시보드의 API 설정에서 노출 스키마(Exposed schemas)에 `retire_backup`이 없어야 하고(기본은 `public`), 아래 조회의 `usage`가 모두 false여야 한다. true가 있으면 `REVOKE ALL ON SCHEMA retire_backup FROM anon, authenticated, service_role;`
+
+```sql
+SELECT r.rolname, has_schema_privilege(r.oid, n.oid, 'USAGE') AS usage
+FROM pg_namespace n CROSS JOIN pg_roles r
+WHERE n.nspname = 'retire_backup' AND r.rolname IN ('anon', 'authenticated', 'service_role');
+```
+
+   - 4-5. `retire_backup`은 익명화 전 원본(이메일, 비밀번호 해시 포함)을 보관하므로 사실상 보존 기간이다. 보관 기한은 M13의 보존 기간 결정을 따른다. 정해지기 전에는 S5가 운영에서 확인된 뒤 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
 5. 이어서 BE가 할 일: 2와 3으로 S1(geekchat Flyway 기준선, `users.account_id` UNIQUE)을 만들고, M8-3의 백필 마이그레이션으로 4-3 뒤 미연결로 남은 은퇴 행에 WITHDRAWN account를 만든다.
