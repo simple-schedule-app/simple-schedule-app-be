@@ -39,7 +39,7 @@ class ErrorResponseIntegrationTest {
     @RestController
     class TestErrorController {
         @GetMapping("/test/error-response/boom")
-        fun boom(): Map<String, String> = throw IllegalStateException("boom")
+        fun boom(): Map<String, String> = throw IllegalStateException("internal-detail-7f3a")
 
         @GetMapping("/test/error-response/admin-only")
         @PreAuthorize("hasRole('ADMIN')")
@@ -114,6 +114,8 @@ class ErrorResponseIntegrationTest {
         val response = send("GET", "/test/error-response/boom", token = userToken("BoomUser"))
 
         assertEquals(500, response.statusCode(), "body=${response.body()}")
+        // The ERROR dispatch is now permitted, so its body must still hide the exception's own text.
+        assertFalse(response.body().contains("internal-detail-7f3a"), "body=${response.body()}")
     }
 
     @Test
