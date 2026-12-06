@@ -119,10 +119,10 @@
 
 - **사실**: nginx가 `$request`를 그대로 남긴다(`deploy/nginx/nginx.conf:14-17`). `location /chat/ws`에는 `access_log` 끄기가 없다(`deploy/nginx/conf.d/ssa.conf:61-73`). 지금은 15분짜리 GeekChat 토큰이 로그에 남는데, 병합 뒤에는 모든 SSA API에 쓰이는 24시간 토큰이 남는다. ADR-0005는 같은 이유로 SSE 쿼리 토큰을 기각했다.
 - **선택지**:
-  - (a) `/chat/ws`에서 쿼리 없는 로그 형식을 쓰거나 access_log를 끈다. nginx만 바뀌고 클라이언트 변경 없음.
+  - (a) `/chat/ws`에 쿼리 없는 로그 형식(`$request` 대신 `$request_method $uri $server_protocol`)을 쓴다. 연결 시도 기록은 남고 토큰만 빠진다. nginx만 바뀌고 클라이언트 변경 없음. access_log를 끄는 것도 가능하지만 연결 기록까지 잃으므로 고르지 않는다.
   - (b) 짧은 WS 티켓: 클라이언트가 Bearer로 30초 1회용 티켓을 받아 `?ticket=`으로 연결. 서버, 두 앱 모두 변경.
   - (c) 첫 프레임 인증: 프로토콜 변경, 두 앱 모두 변경.
-- **추천**: 병합 단계에 (a)를 필수로 넣고, geekchat 앱 로그에 쿼리 문자열이 남지 않는지 같이 확인한다. (b)는 M4(b)와 함께 검토한다.
+- **추천**: 병합 단계에 (a)의 쿼리 없는 로그 형식을 필수로 넣고, geekchat 앱 로그에 쿼리 문자열이 남지 않는지 같이 확인한다. (b)는 M4(b)와 함께 검토한다.
 - **재검증**: geekchat이 연결 때 읽은 `exp`에 맞춰 세션을 닫는다(오류 프레임 `TOKEN_EXPIRED` 뒤 close). 로그아웃이나 탈퇴 뒤에도 열린 세션이 계속 남는 일을 막는다. Web은 이 프레임을 받으면 다음 연결 때 토큰부터 갱신하는 처리가 있고(`lib/chat-socket.ts:71-75,98-103`), Android는 WS 쪽 갱신 처리가 없다. M4(a)에서는 SSA access 만료가 곧 SSA 세션 만료라 두 앱 모두 재로그인으로 이어진다.
 
 ### M6. geekchat 사용자 행 생성 (JIT)
@@ -200,7 +200,46 @@ GROUP BY c.kind, c.status ORDER BY 1, 2;
 | Stage 4 | 흡수 때 그대로 | 흡수 때 이력 두 개를 합쳐야 한다 |
 
 - **추천 (B)**. 오케스트레이터 검증 공백(geekchat 스키마 정본 없음)을 닫고, 배포 순서 문제를 없앤다. 이번 병합의 geekchat 쪽 변경(UNIQUE, NOT NULL)은 엔티티 컬럼 추가 없이도 되므로 (A)로도 진행은 가능하다. 그래서 (B) 도입은 병합의 선행 조건이 아니라 병합 첫 단계에 같이 넣는 것을 권한다.
-- **(B)의 기준선 확인**: 운영 덤프와 엔티티의 기대 스키마(로컬 Postgres 16에서 `create`로 띄운 것)를 같은 `information_schema` 쿼리로 비교한다. SSA의 `SchemaBaselineValidationTest`와 같은 테스트를 geekchat에도 둔다.
+- **(B)의 기준선 얻는 법**: V1에는 인덱스, 기본값, FK까지 든 전체 DDL이 필요하다. 아래 구조 조회로는 모자란다. SSA P0(ADR-0006 결정 6)와 같은 방식으로, 오너가 자기 자격 증명으로 구조만 덤프해 파일 경로로 넘긴다. 비밀번호는 명령줄에 쓰지 않고 프롬프트로 넣으며, 덤프 파일에는 데이터가 없다.
+
+  ```bash
+  pg_dump --schema-only --no-owner --no-privileges -n geekchat \
+    "host=<세션 풀러 호스트> port=5432 dbname=postgres user=<사용자> sslmode=require" \
+    -f <저장 경로>/geekchat-schema.sql
+  ```
+
+  `pg_dump`의 메이저 버전은 서버와 같거나 높아야 한다. 받은 파일에서 `SET` 줄과 확장 생성 줄을 걷어 V1로 만들고, `geekchat.users.account_id`(SSA V5가 더한 것)도 기준선에 그대로 둔다. 이 플래그 조합은 로컬 Postgres 16에서 돌려 보았다.
+- **(B)의 기준선 확인**: 운영 덤프와 엔티티의 기대 스키마(로컬 Postgres 16에서 `create`로 띄운 것)를 아래 같은 구조 조회로 비교한다. SSA의 `SchemaBaselineValidationTest`와 같은 테스트를 geekchat에도 둔다. 기대 스키마는 배포할 커밋이 정해진 뒤 그 커밋으로 만든다(병합이 먼저 들어가면 엔티티가 바뀐다).
+- **운영 구조 조회**(오너, Supabase Restore 뒤, SQL Editor, 읽기만. 로컬 Postgres 16에서 문법 확인):
+
+```sql
+-- 1) 컬럼
+SELECT table_name, column_name, data_type, character_maximum_length, is_nullable, column_default
+FROM information_schema.columns
+WHERE table_schema = 'geekchat'
+ORDER BY table_name, ordinal_position;
+
+-- 2) 제약(PK, UNIQUE, FK, CHECK)
+SELECT c.conrelid::regclass::text AS table_name, c.conname, c.contype, pg_get_constraintdef(c.oid) AS definition
+FROM pg_constraint c
+JOIN pg_namespace n ON n.oid = c.connamespace
+WHERE n.nspname = 'geekchat'
+ORDER BY 1, 2;
+
+-- 3) 인덱스
+SELECT tablename, indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'geekchat'
+ORDER BY 1, 2;
+
+-- 4) 시퀀스
+SELECT sequence_name, data_type
+FROM information_schema.sequences
+WHERE sequence_schema = 'geekchat'
+ORDER BY 1;
+```
+
+- **판정 기준**: Hibernate `validate`는 테이블과 컬럼이 있는지, 타입이 맞는지(시퀀스를 쓰면 시퀀스도)만 본다. nullable은 보지 않는다. 그래서 엔티티가 요구하는 테이블, 컬럼이 없거나 타입이 다르면 기동 실패 후보다. nullable 차이는 기동 실패가 아니라 런타임 위험이다(DB는 NOT NULL인데 엔티티가 null을 쓰면 INSERT가 실패한다). 따로 적는다. 운영에만 있는 컬럼은 `validate`를 막지 않으므로 기록만 한다.
 - **(B)의 설정 필수 사항**: [deploy/README.md](../../deploy/README.md) §5가 적은 위험(Flyway에 `schemas`가 없으면 Supabase 풀러의 `search_path`에 기대어, 성공을 보고하면서 아무것도 하지 않을 수 있다)을 geekchat도 그대로 물려받는다. geekchat도 `currentSchema=${DB_SCHEMA:geekchat}`에 기대기 때문이다(`geekchat/app/src/main/resources/application.yml:19`). 그래서 `spring.flyway.schemas`와 `default-schema`를 `geekchat`으로 명시하고, 이력 테이블도 `geekchat` 스키마에 둔다. 테스트 프로파일(H2 `create-drop`)에서는 SSA처럼 Flyway를 끈다.
 - **틀리면**: (B)의 기준선이 운영과 다르면 첫 기동에서 Flyway나 `validate`가 실패한다. 되돌리기는 `spring.flyway.enabled=false`와 이전 이미지다. 운영에서 기준선은 BASELINE으로만 기록되고 실행되지 않는다.
 
@@ -262,7 +301,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | S4 | Web, Android가 SSA 토큰으로 전환 | 두 앱의 채팅 스모크(방 목록, 메시지 송수신, WS 재연결) | 각 앱 이전 빌드. S3가 옛 토큰을 계속 받으므로 안전 |
 | S5 | geekchat 인증 경로와 옛 토큰 수용을 닫는다(M11), 테스트 하네스 교체(M12) | 옛 토큰 401, 닫은 경로 404 | 이전 이미지 |
 | S6 | 별도 승인: `users.account_id` NOT NULL, `refresh_token`, `user_provider` 삭제, 옛 환경변수 제거 | 고아 0, 미연결 0 | NOT NULL은 되돌릴 수 있으나 테이블 삭제는 되돌릴 수 없다. 삭제 전 백업 |
-| 별도 계획 | M4(b) refresh와 15분 access, 필요하면 M5(b) | 그 계획에서 | 그 계획에서 |
+| 별도 계획 | M4(b) refresh와 15분 access, 필요하면 M5(b). **M4(a)(24시간)를 고르면 이 계획과 구현이 공개(도메인, 터널) 앞의 관문이다** | 그 계획에서 | 그 계획에서 |
 
 - 전환기 0으로 가면 S3에서 S5까지를 한 릴리스 창에 순서대로 반영한다(M1).
 - S3 전에 S2가 끝나야 한다. 브리지 후보가 남은 채로 S3가 열리면 JIT가 같은 username으로 새 행을 만들다 UNIQUE에 걸린다(M6).
@@ -285,6 +324,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 - 알람: JIT 실패 1건 이상, 인증 실패율 급증(배포 직후 키 배포 누락을 잡는다).
 - 로그: 토큰 원문과 쿼리 문자열을 남기지 않는다(M5). `sub`(account id)와 trace id만 남긴다.
 - 런북: 키 배포 위치(개인키는 SSA만, 공개키는 둘 다), 키 회전 순서(`kid` 추가 → 발급 전환 → 옛 키 퇴역), S2 연결 SQL과 되돌리기 SQL.
+- 공개 관문: M4(a)로 병합하면 15분 access와 refresh(M4(b))의 계획과 구현이 끝나야 공개한다. 24시간 토큰은 로그아웃, 탈퇴로 무효화되지 않기 때문이다.
 
 ## 7. 오너가 정할 것
 
@@ -293,7 +333,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | M1 | 전환기 0(한 릴리스 창) 여부. 조건 셋(실사용자 없음, 공개 주소의 Web이 운영 BE에 붙지 않음, Android 미출시) 확인 | 조건이 참이면 0 |
 | M2 | 서명: 공유 HS512 / Ed25519 | Ed25519 |
 | M4 | 병합 단계 토큰 수명: 24시간 유지 / 15분 + refresh 동시 | 24시간 유지, refresh는 공개 전 별도 계획 |
-| M5 | WS 토큰: nginx 로그 차단 / 티켓 / 첫 프레임 | nginx 로그 차단(병합 단계 필수) |
+| M5 | WS 토큰: 쿼리 없는 nginx 로그 형식 / 티켓 / 첫 프레임 | 쿼리 없는 로그 형식(병합 단계 필수) |
 | M6 | JIT nickname 출처: username 기본값 / 토큰에 이름 | username 기본값 |
 | M9 | GeekChat 전용 계정: 은퇴 / SSA 가입 뒤 연결 / SSA 로그인 account 기반 전환. 브리지 후보 확정 | 건수를 본 뒤 은퇴, 후보는 본인 것만 확정 |
 | M10 | geekchat 스키마: SSA Flyway 유지 / geekchat 자체 Flyway | geekchat 자체 Flyway |
@@ -301,6 +341,6 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 
 ## 8. 범위 밖으로 기록한 것
 
-- **GeekChat link 토큰이 access 토큰으로도 통과한다** [코드 읽기로 확정, 실행 확인은 안 함]: link 토큰은 access와 같은 키로 서명되고 `sub` = 기존 사용자 id를 담는다(`AuthService.kt:184-192`, `JwtTokenProvider.kt:41-52`). `validateToken`은 토큰 종류를 보지 않고 `role`이 없으면 USER로 둔다(`JwtTokenProvider.kt:62-76`). 다만 `POST /auth/link-provider`가 `confirm=true`면 비밀번호 없이 그대로 로그인시키므로(`AuthService.kt:224`, `AuthController.kt:133-145`) 새 권한을 더 주지는 않는다. OAuth를 닫으면(M11) 함께 사라진다.
+- **GeekChat link 토큰이 access 토큰으로도 통과한다** [코드 읽기로 확정, 실행 확인은 안 함]: link 토큰은 access와 같은 키로 서명되고 `sub` = 기존 사용자 id를 담는다(`AuthService.kt:184-192`, `JwtTokenProvider.kt:41-52`). `validateToken`은 토큰 종류를 보지 않고 `role`이 없으면 USER로 둔다(`JwtTokenProvider.kt:62-76`). 다만 `POST /auth/link-provider`가 `confirm=true`면 비밀번호 없이 그대로 로그인시키므로(`AuthService.kt:224`, `AuthController.kt:133-145`) 새 권한을 더 주지는 않는다. 진짜 위험은 provider 이메일이 같다는 것만으로 기존 계정에 로그인되는 설계 자체다. OAuth를 닫으면(M11) 함께 사라진다. 그 전에 OAuth가 켜진 배포가 외부에서 닿게 되면 GeekChat OAuth 환경변수를 비운다.
 - **account username 길이**: `account.username`은 `varchar(20)`(V4)인데 `member.username`은 50(`MemberEntity.java:38`, `V1__baseline.sql:43`)이다. 20자를 넘는 SSA 가입은 account 기록에서 실패할 수 있다 [추가 확인 필요: 가입 요청 검증의 길이 상한].
 - **SSA 탈퇴 부재**: M11의 `/auth/withdraw`를 닫으면 어느 쪽에도 탈퇴가 없다. ADR-0006 P3 범위다.
