@@ -44,6 +44,7 @@ sealed class ChatError {
     data class InviteLinkExpired(val code: String, override val message: String = "Invite link has expired") : ChatError()
     data class InviteLinkMaxUsesReached(val code: String, override val message: String = "Invite link has reached maximum uses") : ChatError()
     data class AlreadyRoomMember(val userId: String, val roomId: String, override val message: String = "Already a member of this room") : ChatError()
+    data class InviteNotAllowedForDirectRoom(val roomId: String, override val message: String = "Invite links are only available for group rooms") : ChatError()
 
     // OAuth
     data class OAuthExchangeFailed(val provider: String, val reason: String, override val message: String = "OAuth exchange failed for $provider: $reason") : ChatError()

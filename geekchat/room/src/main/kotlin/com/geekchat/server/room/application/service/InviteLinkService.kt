@@ -2,12 +2,14 @@ package com.geekchat.server.room.application.service
 
 import com.geekchat.server.room.domain.repository.ChatRoomMemberRepository
 import com.geekchat.server.room.domain.repository.ChatRoomRepository
+import com.geekchat.server.room.domain.repository.InviteJoinLock
 import com.geekchat.server.room.domain.repository.InviteLinkRepository
 import com.geekchat.server.user.domain.repository.UserRepository
 import com.geekchat.server.common.error.ChatError
 import com.geekchat.server.common.error.Either
 import com.geekchat.server.room.domain.event.RoomMemberJoined
 import com.geekchat.server.room.domain.model.ChatRoomMember
+import com.geekchat.server.room.domain.model.ChatRoomType
 import com.geekchat.server.room.domain.model.InviteLink
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
@@ -23,6 +25,7 @@ class InviteLinkService(
     private val chatRoomMemberRepository: ChatRoomMemberRepository,
     private val userRepository: UserRepository,
     private val eventPublisher: ApplicationEventPublisher,
+    private val joinLock: InviteJoinLock = InviteJoinLock.NONE,
 ) {
     @Transactional
     fun createInviteLink(
@@ -31,11 +34,16 @@ class InviteLinkService(
         ttlHours: Long = 24,
         maxUses: Int? = null,
     ): Either<ChatError, InviteLink> {
-        chatRoomRepository.findById(roomId)
+        val room = chatRoomRepository.findById(roomId)
             ?: return Either.Left(ChatError.RoomNotFound(roomId))
 
         if (!chatRoomMemberRepository.existsByUserIdAndChatRoomId(creatorId, roomId)) {
             return Either.Left(ChatError.NotRoomMember(creatorId, roomId))
+        }
+
+        // Checked after membership so a non-member learns nothing about the room's type.
+        if (room.type == ChatRoomType.DIRECT) {
+            return Either.Left(ChatError.InviteNotAllowedForDirectRoom(roomId))
         }
 
         val link = InviteLink(
@@ -52,6 +60,9 @@ class InviteLinkService(
 
     @Transactional
     fun joinByInviteCode(code: String, userId: String): Either<ChatError, RoomWithMembers> {
+        // Before any read: the checks below (uses, member cap, already a member) must see concurrent joins.
+        joinLock.lockForJoin(code)
+
         val link = inviteLinkRepository.findByCode(code)
             ?: return Either.Left(ChatError.InviteLinkNotFound(code))
 
@@ -69,6 +80,11 @@ class InviteLinkService(
 
         val room = chatRoomRepository.findById(link.roomId)
             ?: return Either.Left(ChatError.RoomNotFound(link.roomId))
+
+        // Also for links created before createInviteLink refused direct rooms.
+        if (room.type == ChatRoomType.DIRECT) {
+            return Either.Left(ChatError.InviteNotAllowedForDirectRoom(room.id))
+        }
 
         val memberCount = chatRoomRepository.countMembers(link.roomId)
         if (memberCount >= room.maxMembers) {

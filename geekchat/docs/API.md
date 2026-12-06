@@ -202,12 +202,12 @@ OAuth 후 닉네임 입력 완료.
   ```json
   { "code": "AbC12dEf", "roomId": "uuid", "expiresAt": "...", "maxUses": null, "currentUses": 0 }
   ```
-- **Errors**: 404 (RoomNotFound), 403 (NotRoomMember)
+- **Errors**: 404 (RoomNotFound), 403 (NotRoomMember), 400 (InviteNotAllowedForDirectRoom: 1:1 방은 초대 링크를 만들 수 없다. 멤버 확인 뒤에 검사한다)
 
 ### 4.2 [INVITE] POST /api/invite/{code}/join
 - **Auth**: 필요
 - **Response 200**: 방 객체 (POST /api/rooms 응답과 동일)
-- **Errors**: 404 (InviteLinkNotFound), 410 (InviteLinkExpired, InviteLinkMaxUsesReached), 409 (AlreadyRoomMember), 400 (RoomFull)
+- **Errors**: 404 (InviteLinkNotFound), 410 (InviteLinkExpired, InviteLinkMaxUsesReached), 409 (AlreadyRoomMember), 400 (RoomFull, InviteNotAllowedForDirectRoom: 1:1 방을 가리키는 링크)
 
 ## 5. AI (관리자 전용)
 
@@ -237,7 +237,7 @@ OAuth 후 닉네임 입력 완료.
 | UserNotFound / RoomNotFound / MessageNotFound / InviteLinkNotFound | 404 |
 | InviteLinkExpired / InviteLinkMaxUsesReached | 410 |
 | UsernameAlreadyTaken / UsernameTaken / DirectRoomAlreadyExists / EmailAlreadyInUse / AlreadyRoomMember | 409 |
-| InvalidUsername / WeakPassword / NicknameRequired / MessageTooLong / EmptyMessage / RoomFull / RateLimited / MaxConnectionsExceeded | 400 |
+| InvalidUsername / WeakPassword / NicknameRequired / MessageTooLong / EmptyMessage / RoomFull / InviteNotAllowedForDirectRoom / RateLimited / MaxConnectionsExceeded | 400 |
 | OAuthExchangeFailed / OAuthProfileMissingId | 502 |
 | Internal | 500 |
 
