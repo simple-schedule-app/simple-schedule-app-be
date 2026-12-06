@@ -80,6 +80,7 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR member_id IS NULL;
 
 - 1단계에서는 `GET /fcm/token` 계약을 그대로 둔다. 동작만 멱등 upsert가 되므로 Android를 바꾸지 않아도 된다.
 - 2단계(D4): `PUT /fcm/token`(등록, 멱등)과 `DELETE /fcm/token`(로그아웃 때 이 기기 토큰 해제)을 더하고, Android가 옮긴 뒤 `GET`을 지운다. F10의 개인정보 문제는 `DELETE`가 있어야 닫힌다.
+- Web에도 `GET /fcm/token`을 부르는 함수 `registerFcmToken`이 있지만 호출하는 곳이 없다(Web `lib/api/notification.ts:22`, 같은 파일의 테스트 `lib/api/notification.test.ts`만 참조. Web `origin/main` `0fdef11`, 2026-12-06 확인). `GET`을 지울 때 Web 세션이 이 함수와 테스트를 같이 정리한다.
 
 ### 4.6 FID 전환 대비 (토큰 API 모양이 바뀔 수 있음)
 
@@ -102,7 +103,7 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR member_id IS NULL;
 |---|---|---|---|
 | 1 (BE, 마이그레이션) | V6(4.4 1~3, D3a면 4까지), 엔티티 UNIQUE, 토큰 기준 upsert, `findAllByMemberId`로 모든 토큰에 발송, 토큰 없음은 조용히 끝냄 | 아래 테스트 + 운영 사전 확인 쿼리 재실행(중복 0) | 앱은 revert, V6는 백업 복원(지운 행은 중복뿐) |
 | 2 (BE) | 토큰별 실패 처리, 무효 토큰 삭제, 토큰별 재시도 | 오류 코드별 단위 테스트 | revert(스키마는 1단계에서 이미 반영) |
-| 3 (BE + Android) | `PUT`/`DELETE /fcm/token`, Android 로그아웃 해제와 등록 시점 정리, 이후 `GET` 제거 | Android 에뮬레이터 수신 확인 | 엔드포인트 추가만이라 `GET`을 지우기 전까지는 revert로 충분 |
+| 3 (BE + Android, Web 정리) | `PUT`/`DELETE /fcm/token`, Android 로그아웃 해제와 등록 시점 정리, 이후 `GET` 제거. `GET` 제거 때 Web의 쓰이지 않는 `registerFcmToken`과 그 테스트도 정리(4.5) | Android 에뮬레이터 수신 확인 | 엔드포인트 추가만이라 `GET`을 지우기 전까지는 revert로 충분 |
 
 ## 7. 테스트
 
