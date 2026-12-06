@@ -148,6 +148,7 @@
   1. `users.account_id`에 UNIQUE 인덱스를 만든다(NULL은 여러 개 허용). M3 조회와 M6 경합 방어가 여기에 기댄다. 병합 구현의 첫 마이그레이션이다.
   2. M9 결정대로 연결할 행을 연결한다(아래).
   3. V5는 다시 돌지 않으므로 새 멱등 마이그레이션이 남은 미연결 행에 GeekChat 출신 account를 만든다(V5의 3단계와 같은 규칙). 단 2에서 연결 후보로 남겨 둔 행은 건드리지 않는다. 먼저 별도 account를 만들어 버리면 나중 연결이 두 계정의 병합이 된다. 오너가 "같은 사람이 아니다"로 판정한 후보는 은퇴(M9(a))시키거나 `username`을 NULL로 둔 account를 만든다. 그대로 만들면 같은 username의 SSA account와 부딪혀 `uk_account_username`(V4) 때문에 마이그레이션이 실패한다.
+  - 3의 백필은 `ssa.account`에 행을 만드는 데이터 작업이라 V5처럼 SSA Flyway가 맡는다(M10의 geekchat Flyway는 geekchat DDL만). 번호는 PR을 올릴 때 develop의 최대 번호 + 1로 정한다. FCM 1단계(V6 예정)와 겹치면 늦게 올리는 쪽이 다음 번호를 쓴다. 같은 번호가 둘이면 Flyway가 기동에서 실패하므로 CI가 잡는다.
   4. NOT NULL은 마지막이다(ADR-0006 P4). 미연결 0건을 쿼리로 확인한 뒤, 별도 승인으로 한다. cross-schema FK(`geekchat.users.account_id` → `ssa.account.id`)는 두 스키마의 이력을 묶으므로 넣지 않고, 고아 점검 쿼리로 대신한다.
 
 ### M9. GeekChat 전용 계정 처리 (오너 결정, 건수 먼저)
@@ -339,8 +340,128 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | M10 | geekchat 스키마: SSA Flyway 유지 / geekchat 자체 Flyway | geekchat 자체 Flyway |
 | M12 | 기존 테스트 10개 수정 승인(대체 하네스 포함) | 승인 |
 
+### 7.1 결정 결과 (2026-12-06, 오케스트레이터 전달)
+
+오너가 오케스트레이터 창에서 "병합 M1~M10 권고대로"라고 답했다. 설계 결정이며 머지 승인이나 테스트 수정 승인은 아니다.
+
+| # | 결과 |
+|---|---|
+| M1 | 전환기 0. 조건 셋은 전환 릴리스 때 다시 확인 |
+| M2 | Ed25519 |
+| M3, M7, M8 | 추천대로 |
+| M4 | 병합 단계는 24시간. 15분과 refresh는 공개 전 별도 계획(공개 관문) |
+| M5 | (a) 쿼리 없는 nginx 로그 형식 |
+| M6 | nickname은 username 기본값 |
+| M9 | 건수를 본 뒤 은퇴 |
+| M10 | geekchat 자체 Flyway |
+| M11 | `/auth/withdraw` 닫기는 미정. 공개 전 탈퇴 수단과 보존 기간에 대한 오너 답을 기다린다 |
+| M12 | 미정. 오너가 BE 창에서 직접 승인할 때까지 기존 테스트를 고치지 않는다 |
+
 ## 8. 범위 밖으로 기록한 것
 
 - **GeekChat link 토큰이 access 토큰으로도 통과한다** [코드 읽기로 확정, 실행 확인은 안 함]: link 토큰은 access와 같은 키로 서명되고 `sub` = 기존 사용자 id를 담는다(`AuthService.kt:184-192`, `JwtTokenProvider.kt:41-52`). `validateToken`은 토큰 종류를 보지 않고 `role`이 없으면 USER로 둔다(`JwtTokenProvider.kt:62-76`). 다만 `POST /auth/link-provider`가 `confirm=true`면 비밀번호 없이 그대로 로그인시키므로(`AuthService.kt:224`, `AuthController.kt:133-145`) 새 권한을 더 주지는 않는다. 진짜 위험은 provider 이메일이 같다는 것만으로 기존 계정에 로그인되는 설계 자체다. OAuth를 닫으면(M11) 함께 사라진다. 그 전에 OAuth가 켜진 배포가 외부에서 닿게 되면 GeekChat OAuth 환경변수를 비운다.
 - **account username 길이**: `account.username`은 `varchar(20)`(V4)인데 `member.username`은 50(`MemberEntity.java:38`, `V1__baseline.sql:43`)이다. 20자를 넘는 SSA 가입은 account 기록에서 실패할 수 있다 [추가 확인 필요: 가입 요청 검증의 길이 상한].
 - **SSA 탈퇴 부재**: M11의 `/auth/withdraw`를 닫으면 어느 쪽에도 탈퇴가 없다. ADR-0006 P3 범위다.
+- **독립 GeekChat 사용자**: 이 계획은 SSA DB의 `ssa.account`와 `geekchat` 스키마의 `users`만 다룬다. geekchat-server-v2 커밋 본문이 적은 별도 GeekChat Supabase 프로젝트(v1 표는 `public`, v2 표는 `chat` 스키마)의 사용자는 범위 밖이다. 넣을지는 오너 결정으로 오케스트레이터 보드에 올라 있다.
+- **geekchat 탈퇴 익명화의 nickname 길이** [코드로 확정, DB 동작은 가정]: `User.anonymize()`가 `deleted_user_` + id 8자 = 21자를 넣는데(`geekchat/user/.../domain/model/User.kt:58`) 컬럼은 길이 20이다(`UserJpaEntity.kt:32`). 운영 컬럼이 엔티티대로 `varchar(20)`이면 `/auth/withdraw`는 Postgres에서 길이 초과로 실패한다. 단위 테스트는 목으로 저장해 이를 잡지 못한다(`AuthServiceTest.kt:266`). 9절 런북은 16자 자리 표시를 쓴다.
+
+## 9. Restore 뒤 오너가 한 번에 할 일
+
+Supabase를 Restore한 뒤 한 자리에서 차례로 한다. 1~3은 읽기와 덤프만이고 4는 데이터를 바꾼다. 결과는 파일 경로로 BE에 넘긴다(자격 증명은 오너만 쥔다). 4를 S1보다 먼저 해도 되고, S1의 UNIQUE 인덱스가 4-2의 결과를 다시 검사한다.
+
+4의 SQL은 SQL Editor에서 블록째 실행해도 되도록 스스로 건수를 검사하고, 다르면 오류를 내 아무것도 바꾸지 않는다. 로컬 Postgres 16에 V4의 `account` DDL과 geekchat 테이블 모양을 올린 픽스처에서 확인했다.
+
+| 경우 | 결과 |
+|---|---|
+| 정상 연결 1쌍, 은퇴 기대 건수 3 | 연결 1, 은퇴 3, 은퇴 계정의 refresh 삭제, `account` CHECK 통과, 백업 users 3 |
+| GeekChat 출신 account에 연결 시도 | 오류로 중단, `account_link` 0행 |
+| 이미 연결된 사용자를 다시 연결 | 오류로 중단, `account_link` 0행 |
+| 은퇴 기대 건수가 틀림 | 오류로 중단. 오류 뒤 문장이 계속 실행돼도 `COMMIT`이 롤백이 되어 사용자, 백업 스키마, refresh 모두 그대로 |
+
+1. **건수**: M9의 건수 SQL. 결과 표를 그대로 넘긴다.
+2. **geekchat 운영 구조**: M10의 구조 조회 SQL 4개(컬럼, 제약, 인덱스, 시퀀스).
+3. **S1 기준선 덤프**: M10의 `pg_dump --schema-only` 명령. 파일 경로를 넘긴다.
+4. **S2 런북**(1의 결과를 보고 진행):
+   - 4-1. 브리지 후보 보기. 사용자 이름과 id는 SQL Editor 화면에서만 보고 저장소나 채팅에 적지 않는다.
+
+```sql
+SELECT u.id AS chat_user_id, u.username AS chat_username, u.created_at, s.id AS account_id, s.username AS account_username
+FROM geekchat.users u
+JOIN ssa.account s
+  ON s.external_uuid IS NULL AND s.status = 'ACTIVE'
+ AND (s.username = lower(u.username) OR s.username || '_ssa' = lower(u.username))
+WHERE u.account_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ssa.account_link l WHERE l.external_uuid = u.id)
+ORDER BY s.id, u.created_at;
+```
+
+   - 4-2. 같은 사람으로 확정한 쌍마다 연결. `<account_id>`, `<chat_user_id>`를 4-1의 값으로 바꿔 한 쌍씩 실행한다. 한 account에는 사용자 하나만 연결한다.
+
+```sql
+DO $$
+DECLARE n int;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM ssa.account
+                  WHERE id = <account_id> AND external_uuid IS NULL AND status = 'ACTIVE') THEN
+    RAISE EXCEPTION 'link aborted: account % is not an ACTIVE SSA-origin account', <account_id>;
+  END IF;
+  INSERT INTO ssa.account_link (account_id, external_uuid, status, created_at, confirmed_at)
+  VALUES (<account_id>, '<chat_user_id>', 'CONFIRMED', now(), now());
+  UPDATE geekchat.users SET account_id = <account_id>, updated_at = now()
+   WHERE id = '<chat_user_id>' AND account_id IS NULL AND status = 'ACTIVE';
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'link aborted: % users row(s) updated, expected 1', n;
+  END IF;
+END $$;
+```
+
+     되돌리기(4-3 전에만 의미가 있다):
+
+```sql
+BEGIN;
+UPDATE geekchat.users SET account_id = NULL, updated_at = now() WHERE id = '<chat_user_id>';
+DELETE FROM ssa.account_link WHERE external_uuid = '<chat_user_id>' AND status = 'CONFIRMED';
+COMMIT;
+```
+
+   - 4-3. 은퇴(M9). 대상은 ACTIVE이면서 SSA 출신 account에 연결되지 않은 GeekChat 사용자 전부다(GeekChat 출신 account에 연결된 것, 미연결, 4-2에서 확정하지 않은 후보). `<expected_count>`는 1의 결과에서 `status`가 ACTIVE이고 `kind`가 `linked_other`가 아닌 행의 `users` 합에서 4-2로 연결한 쌍 수를 뺀 값이다. 1과 4-3 사이에 가입이 생기면 건수가 달라져 멈추므로 1부터 다시 한다. 익명화는 되돌릴 수 없어서 같은 트랜잭션 안에서 `retire_backup` 스키마에 백업을 먼저 남긴다. nickname 자리 표시는 16자(`deleted_` + id 8자)라 컬럼 길이 20 안에 든다(8절의 익명화 길이 결함 참고).
+
+```sql
+BEGIN;
+CREATE TEMP TABLE retire_target ON COMMIT DROP AS
+SELECT u.id AS chat_user_id, u.account_id
+FROM geekchat.users u
+LEFT JOIN ssa.account a ON a.id = u.account_id
+WHERE u.status = 'ACTIVE'
+  AND (u.account_id IS NULL OR a.external_uuid = u.id);
+
+DO $$
+DECLARE n int := (SELECT count(*) FROM retire_target);
+BEGIN
+  IF n <> <expected_count> THEN
+    RAISE EXCEPTION 'retire aborted: % target(s), expected %', n, <expected_count>;
+  END IF;
+END $$;
+
+CREATE SCHEMA IF NOT EXISTS retire_backup;
+CREATE TABLE retire_backup.users AS SELECT u.* FROM geekchat.users u WHERE u.id IN (SELECT chat_user_id FROM retire_target);
+CREATE TABLE retire_backup.account AS SELECT a.* FROM ssa.account a WHERE a.id IN (SELECT account_id FROM retire_target);
+CREATE TABLE retire_backup.user_provider AS SELECT p.* FROM geekchat.user_provider p WHERE p.user_id IN (SELECT chat_user_id FROM retire_target);
+
+DELETE FROM geekchat.refresh_token WHERE user_id IN (SELECT chat_user_id FROM retire_target);
+DELETE FROM geekchat.user_provider WHERE user_id IN (SELECT chat_user_id FROM retire_target);
+UPDATE geekchat.users u
+   SET status = 'WITHDRAWN', username = NULL, email = NULL, password_hash = NULL, profile_image_url = NULL,
+       nickname = 'deleted_' || left(replace(u.id, '-', ''), 8), updated_at = now()
+ WHERE u.id IN (SELECT chat_user_id FROM retire_target);
+UPDATE ssa.account a
+   SET status = 'WITHDRAWN', username = NULL, email = NULL, password_hash = NULL, withdrawn_at = now(), updated_at = now()
+ WHERE a.id IN (SELECT account_id FROM retire_target)
+   AND a.external_uuid IS NOT NULL;
+COMMIT;
+```
+
+   - 4-4. 확인: 1의 건수 SQL을 다시 돌린다. ACTIVE 행은 SSA 출신 account에 연결된 것(`linked_other`)만 남아야 한다.
+   - 4-5. `retire_backup` 스키마는 S5가 운영에서 확인된 뒤 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
+5. 이어서 BE가 할 일: 2와 3으로 S1(geekchat Flyway 기준선, `users.account_id` UNIQUE)을 만들고, M8-3의 백필 마이그레이션으로 4-3 뒤 미연결로 남은 은퇴 행에 WITHDRAWN account를 만든다.
