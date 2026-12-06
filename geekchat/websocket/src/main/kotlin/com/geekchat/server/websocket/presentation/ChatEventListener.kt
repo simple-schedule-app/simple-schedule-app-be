@@ -102,8 +102,10 @@ class ChatEventListener(
         log.info("room_expiring_broadcast roomId={} expiresAt={}", event.roomId, event.expiresAt)
     }
 
+    // After the commit, like new_message: a client that refetches on room_expired must not get the room back,
+    // and a delete that rolls back must not be announced.
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onRoomExpired(event: RoomExpired) {
         broadcaster.broadcastToRoom(
             roomId = event.roomId,
@@ -115,8 +117,9 @@ class ChatEventListener(
         log.info("room_expired_broadcast roomId={}", event.roomId)
     }
 
+    // After the commit, for the same reason as room_expired: the scheduler hard-deletes in the same transaction.
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onMessageExpired(event: MessageExpired) {
         broadcaster.broadcastToRoom(
             roomId = event.roomId,

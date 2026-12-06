@@ -37,13 +37,10 @@ class WebSocketBroadcasterAdapter(
         sessionManager.joinRoom(userId, roomId)
     }
 
-    private fun sendSafe(session: WebSocketSession, message: TextMessage) {
+    /** The single send path for every session: serialized per session, failures logged, not thrown. */
+    fun sendSafe(session: WebSocketSession, message: TextMessage) {
         try {
-            if (session.isOpen) {
-                synchronized(session) {
-                    session.sendMessage(message)
-                }
-            }
+            sessionManager.withSendLock(session) { session.sendMessage(message) }
         } catch (e: Exception) {
             log.warn("Failed to send message to session={}: {}", session.id, e.message)
         }

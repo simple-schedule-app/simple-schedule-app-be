@@ -113,13 +113,13 @@ ChatRoomMember.lastReadAt 갱신 (forward-only). 모든 멤버에게 `read_updat
 ```json
 { "type": "room_expired", "data": { "roomId": "uuid", "roomName": "..." } }
 ```
-방이 정리된 직후. 클라이언트는 방 목록에서 제거 처리.
+방 정리 트랜잭션이 커밋된 뒤(AFTER_COMMIT, 비동기). 클라이언트는 방 목록에서 제거 처리. 정리가 롤백되면 보내지 않는다.
 
 ### 4.7 message_expired
 ```json
 { "type": "message_expired", "data": { "roomId": "uuid", "messageIds": ["uuid", ...] } }
 ```
-1분마다 hard delete된 메시지 ID 배치. 클라이언트는 해당 메시지 UI 제거.
+1분마다 hard delete된 메시지 ID 배치. 삭제 트랜잭션이 커밋된 뒤에 보내므로(AFTER_COMMIT, 비동기), 이 이벤트를 받고 REST로 다시 읽어도 지운 메시지는 나오지 않는다. 클라이언트는 해당 메시지 UI 제거.
 
 ### 4.8 message_burned (M2 spike — Burn-on-Read)
 ```json
