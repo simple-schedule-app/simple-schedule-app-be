@@ -103,7 +103,7 @@ class AccountMigrationTest {
     void geekchat_스키마가_없으면_V5는_건너뛴다() {
         DataSource dataSource = newDatabase("nogeekchat");
 
-        flyway(dataSource).load().migrate();
+        flyway(dataSource).target("5").load().migrate();
 
         List<String> applied = new JdbcTemplate(dataSource).queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);

@@ -493,3 +493,4 @@ WHERE n.nspname = 'retire_backup' AND r.rolname IN ('anon', 'authenticated', 'se
 
    - 4-5. `retire_backup`은 익명화 전 원본(이메일, 비밀번호 해시 포함)을 보관하므로 사실상 보존 기간이다. 보관 기한은 M13의 보존 기간 결정을 따른다. 정해지기 전에는 S5가 운영에서 확인된 뒤 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
 5. 이어서 BE가 할 일: 2와 3으로 S1(geekchat Flyway 기준선, `users.account_id` UNIQUE)을 만들고, M8-3의 백필 마이그레이션으로 4-3 뒤 미연결로 남은 은퇴 행에 WITHDRAWN account를 만든다.
+6. **FCM V6 사전 확인**(별건, 같은 자리에서): develop에 V6(`fcm_token` 중복 정리와 UNIQUE)가 들어가 있어 다음 develop → main 배포 때 자동으로 돈다. 그 배포 전에 `docs/plans/fcm-token-registration.md` 3절의 조회 3개로 지울 행 수를 보고, `CREATE TABLE fcm_token_backup_v6 AS SELECT * FROM fcm_token;`으로 백업한다. 되돌리기 순서는 V6 파일 머리말에 있다.

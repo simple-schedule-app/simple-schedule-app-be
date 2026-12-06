@@ -11,6 +11,10 @@ spring:
       maximum-pool-size: 15
       connection-timeout: 30000
       max-lifetime: 600000
+      data-source-properties:
+        # 제약 위반의 Detail("Key (fcm_token)=(...) already exists")은 값을 그대로 담고, Hibernate가 그 문구를 WARN으로 남긴다.
+        # 기기 토큰 같은 값이 로그에 남지 않게 Detail을 뺀다. 제약 이름은 남는다. (ProdDataSourceErrorDetailTest)
+        logServerErrorDetail: false
 
   jpa:
     hibernate:

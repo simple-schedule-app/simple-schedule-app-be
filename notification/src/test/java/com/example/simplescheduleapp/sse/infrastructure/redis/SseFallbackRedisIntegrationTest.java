@@ -22,6 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.Duration;
 
+import java.util.List;
+
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -73,7 +75,7 @@ class SseFallbackRedisIntegrationTest {
     @DisplayName("SSE로 발행하고, 구독 쪽이 연결을 못 찾아 FCM으로 정확히 한 번 보낸다")
     @Test
     void FCM으로_한_번_보낸다() {
-        given(fcmTokenRepository.getByMemberId(TARGET_ID)).willReturn(new FcmToken(TARGET_ID, "test-token"));
+        given(fcmTokenRepository.findAllByMemberId(TARGET_ID)).willReturn(List.of(new FcmToken(TARGET_ID, "test-token")));
         given(fcmMessageSender.sendFcmNotificationAsync(any(FcmToken.class), any(), any()))
                 .willReturn(ApiFutures.immediateFuture("message-id"));
         sseClientPresence.subscribeClient(TARGET_ID); // 접속 표시만 남긴다. 이 인스턴스 등록부에는 연결이 없다
