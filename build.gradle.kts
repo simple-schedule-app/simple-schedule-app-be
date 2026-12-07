@@ -16,4 +16,7 @@ tasks.register("buildAll") {
     // common에 있으므로, 빠지면 도메인 순수성 위반이 CI를 초록으로 통과한다 (ADR-0004).
     dependsOn(":common:build", ":course:build", ":notification:build", ":app:build")
     dependsOn(gradle.includedBuild("geekchat").task(":app:build"))
+    // GeekChat 테스트는 대부분 :app에 있지만, 모듈 internal을 보는 단위 테스트는 그 모듈에 둔다(WebSocketSendLockTest).
+    // :app:build는 다른 모듈의 test를 돌리지 않으므로 명시한다.
+    dependsOn(gradle.includedBuild("geekchat").task(":websocket:test"))
 }
