@@ -45,6 +45,7 @@ fun ChatError.toResponseEntity(): ResponseEntity<ErrorResponse> {
         is ChatError.MessageTooLong,
         is ChatError.EmptyMessage,
         is ChatError.RoomFull,
+        is ChatError.InviteNotAllowedForDirectRoom,
         is ChatError.RateLimited,
         is ChatError.MaxConnectionsExceeded,
         -> HttpStatus.BAD_REQUEST
