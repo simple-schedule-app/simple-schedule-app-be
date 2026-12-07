@@ -11,6 +11,11 @@
   ```json
   { "statusCode": 401, "message": "...", "error": "Unauthorized" }
   ```
+  - 요청 형식 오류도 같은 형식이다: 필드 검증 실패, JSON 파싱 실패, 필수 파라미터 누락은 400, 없는 경로는 404,
+    허용하지 않는 메서드는 405. 필드 검증 실패의 `message`는 `<필드>: <제약 메시지>`를 필드 이름 순으로 쉼표로
+    이은 것이고 입력값은 넣지 않는다. 문구는 고정 계약이 아니니 파싱하지 말고 상태 코드로 분기한다.
+  - 이 형식이 아닌 응답: 보호된 경로에 토큰이 없거나 유효하지 않으면 **본문 없는 401**, 처리하지 못한 서버 오류(500)와
+    관리자 전용 경로의 권한 거부(403)는 Spring Boot 기본 본문(`timestamp`, `status`, `error`, `path`)이다.
 - **타임스탬프**: ISO-8601 (`2026-04-15T00:00:00Z`)
 
 ## 1. Auth
@@ -43,7 +48,7 @@
 - **Auth**: 필요
 - **Request**: 빈 바디
 - **Response 200**: `{ "success": true }`
-- **효과**: User.status=WITHDRAWN, nickname=`deleted_user_<8hex>`, email/profileImageUrl null, 모든 UserProvider/RefreshToken hard delete. 메시지/방은 그대로.
+- **효과**: User.status=WITHDRAWN, nickname=`deleted_user_<7hex>`(닉네임 컬럼 길이 20자), email/profileImageUrl null, 모든 UserProvider/RefreshToken hard delete. 메시지/방은 그대로.
 
 ### 1.4 [OAUTH] GET /auth/google / GET /auth/naver
 OAuth 시작.

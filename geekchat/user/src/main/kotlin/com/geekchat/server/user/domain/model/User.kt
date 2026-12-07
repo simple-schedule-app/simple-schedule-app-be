@@ -55,7 +55,8 @@ data class User(
      * Messages and rooms are preserved (handled by service layer).
      */
     fun anonymize(): User {
-        val placeholder = "deleted_user_${id.replace("-", "").take(8)}"
+        // 13-character prefix + 7 hex = 20, the nickname column's length (varchar(20)); 8 hex made withdrawal fail.
+        val placeholder = "deleted_user_${id.replace("-", "").take(7)}"
         return copy(
             nickname = placeholder,
             username = null,

@@ -10,6 +10,12 @@ spring:
     # prod: eager init so bean-wiring errors fail at startup, not on first request.
     lazy-initialization: false
 
+  autoconfigure:
+    # Login checks users.password_hash itself (AuthService.login) and the filter chain has no form or basic
+    # login, so Boot's fallback in-memory user was never used; it only logged a generated password on each start.
+    # A list property: a profile yml that sets it replaces this list instead of adding to it.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
   datasource:
     # PostgreSQL (Supabase managed Postgres in prod). Host/port/creds come from env — use the
     # Supabase pooler host (…​.pooler.supabase.com), username `postgres.<project-ref>`. SSL required.
