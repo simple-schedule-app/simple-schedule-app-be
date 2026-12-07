@@ -4,14 +4,16 @@
 -- 지우는 행은 쓸 수 없는 행(토큰이 NULL이거나 비었거나, 회원이 NULL)과 같은 토큰의 옛 행뿐이라 발송 대상 기기는 줄지 않는다.
 --
 -- 운영 적용 전(오너): 계획 3절의 사전 확인 쿼리로 지울 행 수를 보고, fcm_token을 백업한다.
---   CREATE TABLE fcm_token_backup_v6 AS SELECT * FROM fcm_token;
+--   CREATE TABLE ssa.fcm_token_backup_v6 AS SELECT * FROM ssa.fcm_token;
 -- 되돌리기: 앱 이미지만 되돌리면 옛 코드가 같은 토큰을 매번 INSERT하다 UNIQUE에 막힌다. 이미지를 되돌리기 전에
---   ALTER TABLE fcm_token DROP CONSTRAINT uk_fcm_token_fcm_token;
+--   ALTER TABLE ssa.fcm_token DROP CONSTRAINT uk_fcm_token_fcm_token;
 -- 를 먼저 실행한다. NOT NULL, 인덱스, failed_notification.fcm_token은 옛 코드와 함께 둬도 된다.
 -- 지운 행이 필요하면 백업에서 되살린다.
 -- 되돌린 뒤 이 코드를 다시 배포하기 전: Flyway는 V6를 이미 적용된 것으로 보고 다시 돌리지 않는다. 되돌린 동안 옛 코드가
 --   같은 토큰을 또 넣었고 백업에서 되살린 행도 중복일 수 있으니, 아래 1, 2단계와 3단계의 ADD CONSTRAINT 줄을 손으로 다시 실행한다.
 --   빠뜨리면 기동 검사(ddl-auto validate)는 UNIQUE를 보지 않아 그대로 뜨고, 경합 방어가 꺼지며, 행이 둘인 토큰의 등록은 조회에서 실패한다.
+-- 손으로 돌릴 때의 스키마: 앱은 JDBC URL의 currentSchema=ssa로 ssa를 보지만 SQL Editor 같은 앱 밖 세션은 그렇지 않다.
+--   그래서 위 백업과 되돌리기 문장은 ssa.를 붙였고, 스키마를 붙이지 않은 아래 본문은 같은 실행의 맨 앞에 SET search_path TO ssa; 를 두고 돌린다.
 
 -- 1. 쓸 수 없는 행: 토큰이 없거나 비었으면 보낼 수 없고, 회원이 없으면 주인을 정할 수 없다.
 --    빈 토큰을 남기면 UNIQUE 하나를 여러 회원이 나눠 가진다. 등록 코드도 빈 토큰을 받지 않는다(isBlank).
