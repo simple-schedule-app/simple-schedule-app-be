@@ -78,6 +78,7 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR fcm_token ~ '^[[:s
 - 엔티티에도 같은 UNIQUE를 선언해 테스트(H2) 스키마가 운영과 같은 제약을 갖게 한다(F12). 로컬(MySQL, `ddl-auto: update`)은 기존 열의 NULL 허용을 바꾸지 않고, 중복 행이 있으면 UNIQUE 추가가 조용히 실패한다(Hibernate 기본 `DROP_RECREATE_QUIETLY`). 로컬의 기존 `fcm_token`은 비우거나 지운 뒤 다시 띄운다.
 - 지우는 행은 같은 토큰의 중복이거나 보낼 수 없는 행이라 발송 대상이 줄지 않는다. 되돌리려면 V6 전 백업에서 복원한다.
 - 되돌린 뒤 다시 배포하기 전: Flyway는 V6를 적용된 것으로 보아 다시 돌리지 않는다. 되돌린 동안 옛 코드가 넣은 중복과 백업에서 되살린 행이 남으므로 V6의 1, 2단계와 `ADD CONSTRAINT` 줄을 손으로 다시 실행한다. 빠뜨리면 `ddl-auto: validate`는 UNIQUE를 보지 않아 앱이 그대로 뜨고, 경합 방어가 꺼지며, 행이 둘인 토큰은 단건 조회(`findByFcmToken`)가 결과 둘로 실패한다.
+- 손으로 돌리는 SQL의 스키마: 앱은 JDBC URL의 `currentSchema=ssa`로 `ssa`를 보지만 SQL Editor 같은 앱 밖 세션은 그렇지 않다. 백업과 `DROP CONSTRAINT`는 `ssa.`를 붙여 적었고, 스키마를 붙이지 않은 V6 본문을 다시 돌릴 때는 같은 실행의 맨 앞에 `SET search_path TO ssa;`를 둔다.
 
 ### 4.5 API
 
@@ -104,7 +105,7 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR fcm_token ~ '^[[:s
 
 | 단계 | 내용 | 검증 | 되돌리기 |
 |---|---|---|---|
-| 1 (BE, 마이그레이션) | V6(4.4 1~4), 엔티티 UNIQUE, 토큰 기준 upsert, `findAllByMemberId`로 모든 토큰에 발송, 토큰 없음은 조용히 끝냄. 재시도도 모든 토큰으로 가고, 토큰이 없으면 실패 기록을 지운다 | 아래 테스트 + 운영 사전 확인 쿼리 재실행(중복 0) | 이미지를 되돌리기 **전에** `ALTER TABLE fcm_token DROP CONSTRAINT uk_fcm_token_fcm_token;`. 옛 코드는 같은 토큰을 매번 INSERT하므로 UNIQUE가 남아 있으면 등록이 실패한다. 지운 행은 V6 전 백업에서. 다시 배포하기 전에 V6의 1, 2단계와 `ADD CONSTRAINT`를 손으로 다시 실행(4.4) |
+| 1 (BE, 마이그레이션) | V6(4.4 1~4), 엔티티 UNIQUE, 토큰 기준 upsert, `findAllByMemberId`로 모든 토큰에 발송, 토큰 없음은 조용히 끝냄. 재시도도 모든 토큰으로 가고, 토큰이 없으면 실패 기록을 지운다 | 아래 테스트 + 운영 사전 확인 쿼리 재실행(중복 0) | 이미지를 되돌리기 **전에** `ALTER TABLE ssa.fcm_token DROP CONSTRAINT uk_fcm_token_fcm_token;`. 옛 코드는 같은 토큰을 매번 INSERT하므로 UNIQUE가 남아 있으면 등록이 실패한다. 지운 행은 V6 전 백업에서. 다시 배포하기 전에 V6의 1, 2단계와 `ADD CONSTRAINT`를 손으로 다시 실행(4.4) |
 | 2 (BE) | 토큰별 실패 처리, 무효 토큰 삭제, 토큰별 재시도 | 오류 코드별 단위 테스트 | revert(스키마는 1단계에서 이미 반영) |
 | 3 (BE + Android, Web 정리) | `PUT`/`DELETE /fcm/token`, Android 로그아웃 해제와 등록 시점 정리, 이후 `GET` 제거. `GET` 제거 때 Web의 쓰이지 않는 `registerFcmToken`과 그 테스트도 정리(4.5) | Android 에뮬레이터 수신 확인 | 엔드포인트 추가만이라 `GET`을 지우기 전까지는 revert로 충분 |
 
