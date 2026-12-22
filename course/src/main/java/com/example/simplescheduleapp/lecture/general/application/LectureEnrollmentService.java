@@ -109,9 +109,10 @@ public class LectureEnrollmentService {
             // 같은 강의를 동시에 수락하면 운영 DB(PostgreSQL)에서는 한쪽이 낙관적 락 실패로 재시도되고, 정원 검사가 최신
             // 인원으로 다시 돈다. 로컬 MySQL에서는 수강 INSERT의 FK 공유 락 때문에 재시도 대상이 아닌 데드락으로 끝날 수 있다.
             lectureRepository.save(lecture);
-            lectureEnrollmentRepository.save(lectureEnrollment);
+            // DB가 붙인 ID는 save가 돌려준 객체에만 있다
+            LectureEnrollment saved = lectureEnrollmentRepository.save(lectureEnrollment);
             eventPublisher.publishEvent(new LectureEnrollmentAcceptedEvent(lecture, student));
-            return lectureEnrollment.getId();
+            return saved.getId();
         } catch (DataIntegrityViolationException e) {
             log.error("이미 등록된 학생입니다. pendingId = {}", command.pendingId());
             throw new ApplicationException(LectureExceptionCode.ALREADY_ENROLLED);
