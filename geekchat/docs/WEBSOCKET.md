@@ -18,6 +18,10 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 3. Max 3 connections per user 검증
 4. 사용자의 모든 방에 자동 join
 
+연결된 동안 서버는 25초마다 WebSocket ping 프레임을 보낸다. 브라우저와 OkHttp는 pong으로 자동 응답하므로 클라이언트 코드는 필요 없다.
+60초 넘게 pong이 없으면 다음 ping 차례에 서버가 `4500`(SESSION_NOT_RELIABLE)으로 닫는다(5절. 마지막 pong부터 길어야 약 85초). 네트워크가 끊긴 연결이 열린 것처럼 남지 않게 하려는 것이고,
+클라이언트는 이 종료를 일반 끊김처럼 재연결하면 된다. 클라이언트가 보낸 메시지는 생존 신호로 세지 않는다.
+
 ## 2. 메시지 envelope 형식
 
 모든 메시지는 다음 JSON 형식:
@@ -46,7 +50,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 
 응답:
 - 성공 시 `message_ack` (발신자에게만)
-- 실패 시 `error`
+- 실패 시 `error`. 요청에 `clientMessageId`가 있었으면 오류에도 같은 값이 실린다(4.9 참고)
 - 모든 멤버에게 `new_message` 브로드캐스트 (트랜잭션 커밋 후 비동기)
 
 ### 3.2 typing_start
@@ -133,6 +137,15 @@ ChatRoomMember.lastReadAt 갱신 (forward-only). 모든 멤버에게 `read_updat
 { "type": "error", "data": { "code": "TOKEN_EXPIRED", "message": "Token expired" } }
 ```
 
+`send_message`에서 난 오류에는 선택 필드 `clientMessageId`가 붙는다. 클라이언트는 이 값으로 실패한 대기 메시지를 찾는다.
+```json
+{ "type": "error", "data": { "code": "SEND_FAILED", "message": "Not a member of this chat room", "clientMessageId": "uuid" } }
+```
+- `SEND_FAILED`: 항상 붙는다
+- `INVALID_DATA`: 요청에 `clientMessageId`가 있었을 때만 붙는다(`clientMessageId is required` 오류에는 없음)
+- 그 밖의 오류에는 붙지 않는다
+- 처리 중 서버 예외(DB 장애 등)는 `error` 프레임 없이 `1011`로 연결이 닫힌다(5절)
+
 에러 코드:
 | code | 의미 |
 |---|---|
@@ -155,6 +168,7 @@ ChatRoomMember.lastReadAt 갱신 (forward-only). 모든 멤버에게 `read_updat
 | `1000` (NORMAL) | 클라이언트 정상 종료 |
 | `1008` (POLICY_VIOLATION) | 인증/Rate Limit/Max Connections |
 | `1011` (SERVER_ERROR) | 서버 내부 오류 |
+| `4500` (SESSION_NOT_RELIABLE) | 60초 넘게 ping에 답이 없음. 재연결 대상 |
 
 ## 6. 클라이언트 재연결 전략 (권장)
 
@@ -186,6 +200,7 @@ class ChatWebSocketClient {
 
 - 핸들러: `adapter/in/websocket/ChatWebSocketHandler.kt`
 - 세션 관리: `adapter/in/websocket/WebSocketSessionManager.kt`
+- 하트비트(ping, 무응답 세션 종료): `websocket/` 모듈의 `infrastructure/WebSocketHeartbeat.kt`
 - 브로드캐스트 어댑터: `adapter/in/websocket/WebSocketBroadcasterAdapter.kt`
 - 도메인 이벤트 → WS 변환: `adapter/in/websocket/ChatEventListener.kt`
 - 설정: `infrastructure/config/WebSocketConfig.kt` (path `/ws` 등록 + CORS)
