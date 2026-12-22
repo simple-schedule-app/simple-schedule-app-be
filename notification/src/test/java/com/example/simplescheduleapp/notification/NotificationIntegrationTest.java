@@ -116,16 +116,20 @@ class NotificationIntegrationTest {
             // FCM으로 대체한다(전체 검토 B10).
             SseConnection connection = new SseConnection(new SseEmitter());
             sseConnectionRegistry.add(TARGET_MEMBER_ID, connection);
+            try {
+                // when
+                kafkaTemplate.send(KafkaTopics.COURSE_EVENT_TOPIC, message);
 
-            // when
-            kafkaTemplate.send(KafkaTopics.COURSE_EVENT_TOPIC, message);
-
-            // then
-            await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-                verify(sseConnectionPublisher, times(1)).publishSseNotification(any(NotificationRequest.class));
-                verify(fcmService, never()).sendFcmNotification(any());
-            });
-            sseConnectionRegistry.remove(TARGET_MEMBER_ID, connection);
+                // then
+                // SSE 발행 직후 한 번만 보면 뒤늦은 FCM 대체 발송을 놓친다. 500ms 동안 계속 참인지 본다.
+                await().atMost(Duration.ofSeconds(30)).during(Duration.ofMillis(500)).untilAsserted(() -> {
+                    verify(sseConnectionPublisher, times(1)).publishSseNotification(any(NotificationRequest.class));
+                    verify(fcmService, never()).sendFcmNotification(any());
+                });
+            } finally {
+                // 단언이 실패해도 연결을 걷는다. 남으면 같은 컨텍스트를 쓰는 다른 테스트가 이 회원을 접속 중으로 본다.
+                sseConnectionRegistry.remove(TARGET_MEMBER_ID, connection);
+            }
         }
 
         @Test

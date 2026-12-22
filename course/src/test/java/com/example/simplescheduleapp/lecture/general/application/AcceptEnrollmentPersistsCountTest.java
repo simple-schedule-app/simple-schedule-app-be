@@ -2,6 +2,7 @@ package com.example.simplescheduleapp.lecture.general.application;
 
 import com.example.simplescheduleapp.lecture.general.application.command.PendingAcceptCommand;
 import com.example.simplescheduleapp.lecture.general.domain.Lecture;
+import com.example.simplescheduleapp.lecture.general.domain.LectureEnrollment;
 import com.example.simplescheduleapp.lecture.general.domain.LectureEnrollmentRepository;
 import com.example.simplescheduleapp.lecture.general.domain.LectureRepository;
 import com.example.simplescheduleapp.lecture.general.domain.PendingLectureEnrollment;
@@ -72,6 +73,7 @@ class AcceptEnrollmentPersistsCountTest {
             countAtSave.set(saved.getEnrolledCount());
             return saved;
         }).given(lectureRepository).save(any(Lecture.class));
+        given(lectureEnrollmentRepository.save(any(LectureEnrollment.class))).willAnswer(invocation -> invocation.getArgument(0));
 
         service.acceptEnrollment(new PendingAcceptCommand(TUTOR_ID, PENDING_ID));
 
