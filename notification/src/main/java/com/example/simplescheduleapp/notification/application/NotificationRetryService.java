@@ -48,7 +48,8 @@ public class NotificationRetryService {
             ApiFuture<String> sending = null;
             try {
                 NotificationRequest request = NotificationRequest.fromFail(failedNotification);
-                sending = fcmService.retryFcmNotification(request.toFcmSendRequest());
+                sending = fcmService.retryFcmNotification(
+                        request.toFcmSendRequest().toDevice(failedNotification.getFcmToken()));
                 sending.get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
 
                 // 성공 시 삭제

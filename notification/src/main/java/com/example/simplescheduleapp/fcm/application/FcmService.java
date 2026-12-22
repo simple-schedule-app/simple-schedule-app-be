@@ -5,6 +5,7 @@ import com.example.simplescheduleapp.fcm.application.port.out.FcmFailureRecorder
 import com.example.simplescheduleapp.fcm.domain.DuplicateFcmTokenException;
 import com.example.simplescheduleapp.fcm.domain.FcmToken;
 import com.example.simplescheduleapp.fcm.domain.FcmTokenRepository;
+import com.example.simplescheduleapp.fcm.domain.UnregisteredFcmTokenException;
 import com.example.simplescheduleapp.fcm.exception.FcmTokenExceptionCode;
 import com.example.simplescheduleapp.fcm.infrastructure.FcmApiFutureCallback;
 import com.example.simplescheduleapp.fcm.infrastructure.FcmMessageSender;
@@ -17,7 +18,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * FCM 전송 유스케이스.
@@ -77,21 +80,21 @@ public class FcmService {
 
     /**
      * 회원의 모든 기기로 보낸다. 토큰이 없으면 보낼 곳이 없는 것이지 실패가 아니다(4.3).
-     * 기기마다 콜백이 따로 실패를 보고한다. 실패 기록에 토큰이 없어 재시도는 모든 기기로 다시 가는데, 토큰별 재시도는 2단계다.
+     * 기기마다 콜백이 따로 실패를 보고하고, 기록에 토큰이 남아 재시도는 실패한 기기에만 간다.
      */
     public void sendFcmNotification(FcmSendRequest event) {
-        List<FcmToken> fcmTokens = fcmTokenRepository.findAllByMemberId(event.targetId());
+        List<FcmToken> fcmTokens = findTargetTokens(event);
         if (fcmTokens.isEmpty()) {
             log.info("FCM 토큰이 없어 보내지 않는다. targetId: {}", event.targetId());
             return;
         }
 
         for (FcmToken fcmToken : fcmTokens) {
-            ApiFuture<String> future = fcmMessageSender.sendFcmNotificationAsync(
+            ApiFuture<String> future = deleteTokenIfUnregistered(fcmToken, fcmMessageSender.sendFcmNotificationAsync(
                     fcmToken,
                     event.title(),
                     event.body()
-            );
+            ));
             FcmApiFutureCallback callback = new FcmApiFutureCallback(
                     event,
                     fcmToken.getFcmToken(),
@@ -102,11 +105,12 @@ public class FcmService {
     }
 
     /**
-     * 실패한 알림을 다시 보낸다(콜백 없음). 모든 기기 전송이 끝나야 끝나고, 하나라도 실패하면 실패다.
-     * 토큰이 없으면 이미 끝난 결과를 돌려준다. 호출자(재시도 서비스)는 성공으로 보고 실패 기록을 지운다(F6).
+     * 실패한 알림을 다시 보낸다(콜백 없음). 요청에 기기가 있으면 그 기기에만 보낸다. 기기가 없는 요청(토큰을 남기기 전의
+     * 실패 기록)은 모든 기기로 보내고, 모두 끝나야 끝나며 하나라도 실패하면 실패다.
+     * 보낼 토큰이 없으면 이미 끝난 결과를 돌려준다. 호출자(재시도 서비스)는 성공으로 보고 실패 기록을 지운다(F6).
      */
     public ApiFuture<String> retryFcmNotification(FcmSendRequest event) {
-        List<FcmToken> fcmTokens = fcmTokenRepository.findAllByMemberId(event.targetId());
+        List<FcmToken> fcmTokens = findTargetTokens(event);
         if (fcmTokens.isEmpty()) {
             log.info("재시도 대상에게 FCM 토큰이 없어 보내지 않고 실패 기록을 정리한다. targetId: {}", event.targetId());
             return ApiFutures.immediateFuture(null);
@@ -114,16 +118,41 @@ public class FcmService {
 
         List<ApiFuture<String>> sends = new ArrayList<>(fcmTokens.size());
         for (FcmToken fcmToken : fcmTokens) {
-            sends.add(fcmMessageSender.sendFcmNotificationAsync(
+            sends.add(deleteTokenIfUnregistered(fcmToken, fcmMessageSender.sendFcmNotificationAsync(
                     fcmToken,
                     event.title(),
                     event.body()
-            ));
+            )));
         }
         return ApiFutures.transform(
                 ApiFutures.allAsList(sends),
-                messageIds -> String.join(",", messageIds),
+                messageIds -> messageIds.stream().filter(Objects::nonNull).collect(Collectors.joining(",")),
                 MoreExecutors.directExecutor()
         );
+    }
+
+    /**
+     * 기기를 지정한 요청은 그 기기가 아직 그 회원의 것일 때만 보낸다. 실패한 뒤 다른 회원이 그 기기에서 로그인했으면
+     * 토큰의 주인이 바뀌었고, 그대로 보내면 남의 기기에 알림이 뜬다.
+     */
+    private List<FcmToken> findTargetTokens(FcmSendRequest event) {
+        if (event.fcmToken() == null) {
+            return fcmTokenRepository.findAllByMemberId(event.targetId());
+        }
+        return fcmTokenRepository.findByFcmToken(event.fcmToken())
+                .filter(token -> token.isOwnedBy(event.targetId()))
+                .stream().toList();
+    }
+
+    /**
+     * 등록이 풀린 토큰이면 지우고 실패가 아니라 끝난 것으로 본다(결과 null). 다시 보내도 성공하지 않으므로 실패 기록을 남기지 않는다.
+     * 지우다 실패하면 그 예외로 끝나 다른 실패처럼 기록되고, 재시도가 다시 지운다.
+     */
+    private ApiFuture<String> deleteTokenIfUnregistered(FcmToken fcmToken, ApiFuture<String> sending) {
+        return ApiFutures.catching(sending, UnregisteredFcmTokenException.class, e -> {
+            fcmTokenRepository.deleteByFcmToken(fcmToken.getFcmToken());
+            log.info("등록이 풀린 FCM 토큰을 지웠다. memberId={}, fcmId={}", fcmToken.getMemberId(), fcmToken.getId());
+            return null;
+        }, MoreExecutors.directExecutor());
     }
 }

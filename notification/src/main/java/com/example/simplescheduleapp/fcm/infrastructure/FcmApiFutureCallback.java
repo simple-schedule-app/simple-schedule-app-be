@@ -28,7 +28,7 @@ public class FcmApiFutureCallback implements ApiFutureCallback<String> {
         log.error("FCM 비동기 전송 실패 - target member Id: {}, token: {}, exception: {}",
                 event.targetId(), maskToken(fcmToken), t.getMessage());
 
-        fcmFailureRecorder.recordFailure(event, t.getMessage());
+        fcmFailureRecorder.recordFailure(event, fcmToken, t.getMessage());
         log.info("FCM 전송 실패를 보고했습니다. targetId: {}", event.targetId());
     }
 
@@ -45,6 +45,9 @@ public class FcmApiFutureCallback implements ApiFutureCallback<String> {
 
     @Override
     public void onSuccess(String result) {
+        if (result == null) {
+            return; // 보내지 않고 끝났다: 등록이 풀린 토큰이라 FcmService가 지우고 로그를 남겼다
+        }
         log.info("FCM 비동기 전송 성공 - result: {}, target member ID: {}",
                 result, event.targetId());
     }
