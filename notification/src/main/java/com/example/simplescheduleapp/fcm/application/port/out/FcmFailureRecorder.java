@@ -12,5 +12,8 @@ import com.example.simplescheduleapp.fcm.application.FcmSendRequest;
  */
 public interface FcmFailureRecorder {
 
-    void recordFailure(FcmSendRequest request, String reason);
+    /**
+     * @param fcmToken 실패한 기기. 함께 남겨야 재시도가 성공한 기기에 다시 가지 않는다.
+     */
+    void recordFailure(FcmSendRequest request, String fcmToken, String reason);
 }
