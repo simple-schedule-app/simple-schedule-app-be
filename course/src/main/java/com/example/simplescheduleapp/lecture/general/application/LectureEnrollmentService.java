@@ -44,10 +44,11 @@ public class LectureEnrollmentService {
     @Transactional
     public Long requestEnrollment(LectureEnrollmentCreateCommand command) {
         PendingLectureEnrollment pending = pendingLectureEnrollmentService.create(command.lectureId(), command.studentId());
-        pendingLectureEnrollmentRepository.save(pending);
+        PendingLectureEnrollment saved = pendingLectureEnrollmentRepository.save(pending);
         Lecture lecture = lectureRepository.getByLectureId(command.lectureId());
         eventPublisher.publishEvent(new LectureEnrollmentRequestedEvent(pending, lecture));
-        return pending.getId();
+        // DB가 붙인 ID는 save가 돌려준 객체에만 있다. 강사의 수락과 거절이 이 ID를 받는다.
+        return saved.getId();
     }
 
     /**
