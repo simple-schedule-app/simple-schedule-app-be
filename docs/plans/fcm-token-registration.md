@@ -87,7 +87,7 @@ SELECT COUNT(*) FROM ssa.fcm_token WHERE fcm_token IS NULL OR fcm_token ~ '^[[:s
 ### 4.5 API
 
 - 1단계에서는 `GET /fcm/token` 계약을 그대로 둔다. 동작만 멱등 upsert가 되므로 Android를 바꾸지 않아도 된다.
-- 2단계(D4): `PUT /fcm/token`(등록, 멱등)과 `DELETE /fcm/token`(로그아웃 때 이 기기 토큰 해제)을 더하고, Android가 옮긴 뒤 `GET`을 지운다. F10의 개인정보 문제는 `DELETE`가 있어야 닫힌다.
+- 3단계(D4): `PUT /fcm/token`(등록, 멱등)과 `DELETE /fcm/token`(로그아웃 때 이 기기 토큰 해제)을 더하고, Android가 옮긴 뒤 `GET`을 지운다. F10의 개인정보 문제는 `DELETE`가 있어야 닫힌다.
 - Web에도 `GET /fcm/token`을 부르는 함수 `registerFcmToken`이 있지만 호출하는 곳이 없다(Web `lib/api/notification.ts:22`, 같은 파일의 테스트 `lib/api/notification.test.ts`만 참조. Web `origin/main` `0fdef11`, 2026-12-06 확인). `GET`을 지울 때 Web 세션이 이 함수와 테스트를 같이 정리한다.
 
 ### 4.6 FID 전환 대비 (토큰 API 모양이 바뀔 수 있음)
