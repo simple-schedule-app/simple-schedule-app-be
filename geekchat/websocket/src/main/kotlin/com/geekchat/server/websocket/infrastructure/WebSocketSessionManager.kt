@@ -19,6 +19,9 @@ class WebSocketSessionManager {
     // would take every carrier and stall the whole server (see WebSocketSendLockTest).
     private val sendLocks = ConcurrentHashMap<String, ReentrantLock>()
 
+    // Last time each session showed it is alive (registered or answered a ping), epoch millis.
+    private val lastSeen = ConcurrentHashMap<String, Long>()
+
     companion object {
         const val MAX_CONNECTIONS_PER_USER = 3
         const val MIN_CONNECTION_INTERVAL_MS = 2000L
@@ -38,14 +41,27 @@ class WebSocketSessionManager {
             return RegistrationResult.MaxConnectionsExceeded
         }
 
+        lastSeen[session.id] = now
         sessions.add(session)
         sessionToUser[session.id] = userId
         lastConnectionTime[userId] = now
         return RegistrationResult.Success
     }
 
+    fun markSeen(session: WebSocketSession, now: Long = System.currentTimeMillis()) {
+        lastSeen.computeIfPresent(session.id) { _, _ -> now }
+    }
+
+    /** How long [session] has been silent at [now]; 0 for a session that is not registered (any more). */
+    fun silentFor(session: WebSocketSession, now: Long): Long = now - (lastSeen[session.id] ?: now)
+
+    // flatMap { it }, not { it.toList() }: toList() on a one-element set calls iterator().next(), which throws if
+    // the session is unregistered at that moment.
+    fun allSessions(): List<WebSocketSession> = userSessions.values.flatMap { it }
+
     fun unregister(session: WebSocketSession) {
         sendLocks.remove(session.id)
+        lastSeen.remove(session.id)
         val userId = sessionToUser.remove(session.id) ?: return
         val sessions = userSessions[userId] ?: return
         sessions.remove(session)

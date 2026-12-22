@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 import org.springframework.web.socket.CloseStatus
+import org.springframework.web.socket.PongMessage
 import org.springframework.web.socket.TextMessage
 import org.springframework.web.socket.WebSocketSession
 import org.springframework.web.socket.handler.TextWebSocketHandler
@@ -93,6 +94,11 @@ class ChatWebSocketHandler(
 
     // ── Message routing ──
 
+    // The answer to WebSocketHeartbeat's ping: the client is still there.
+    override fun handlePongMessage(session: WebSocketSession, message: PongMessage) {
+        sessionManager.markSeen(session)
+    }
+
     override fun handleTextMessage(session: WebSocketSession, message: TextMessage) {
         val userId = sessionManager.getUserId(session)
         if (userId == null) {
@@ -121,12 +127,13 @@ class ChatWebSocketHandler(
     // ── Event handlers ──
 
     private fun handleSendMessage(session: WebSocketSession, userId: String, data: JsonNode?) {
+        // Read first so every error below can echo it: the client matches a failed pending send by it.
+        val clientMessageId = data?.get("clientMessageId")?.asText()
         val roomId = data?.get("roomId")?.asText()
-            ?: return sendError(session, "INVALID_DATA", "roomId is required")
+            ?: return sendError(session, "INVALID_DATA", "roomId is required", clientMessageId)
         val content = data.get("content")?.asText()
-            ?: return sendError(session, "INVALID_DATA", "content is required")
-        val clientMessageId = data.get("clientMessageId")?.asText()
-            ?: return sendError(session, "INVALID_DATA", "clientMessageId is required")
+            ?: return sendError(session, "INVALID_DATA", "content is required", clientMessageId)
+        if (clientMessageId == null) return sendError(session, "INVALID_DATA", "clientMessageId is required")
         val ttlSeconds = data.get("ttlSeconds")?.asLong() ?: 0L
         val replyToMessageId = data.get("replyToMessageId")?.takeIf { !it.isNull }?.asText()
         val burnAfterRead = data.get("burnAfterRead")?.asBoolean() ?: false
@@ -134,7 +141,7 @@ class ChatWebSocketHandler(
         val startTime = System.currentTimeMillis()
 
         messageService.sendMessage(roomId, userId, content, clientMessageId, ttlSeconds, replyToMessageId, burnAfterRead).fold(
-            onLeft = { error -> sendError(session, "SEND_FAILED", error.message) },
+            onLeft = { error -> sendError(session, "SEND_FAILED", error.message, clientMessageId) },
             onRight = { msg ->
                 sendToSession(
                     session,
@@ -179,8 +186,13 @@ class ChatWebSocketHandler(
             ?.getOrNull(1)
     }
 
-    private fun sendError(session: WebSocketSession, code: String, message: String) {
-        sendToSession(session, WsOutMessage("error", mapOf("code" to code, "message" to message)))
+    private fun sendError(session: WebSocketSession, code: String, message: String, clientMessageId: String? = null) {
+        val data = buildMap {
+            put("code", code)
+            put("message", message)
+            if (clientMessageId != null) put("clientMessageId", clientMessageId)
+        }
+        sendToSession(session, WsOutMessage("error", data))
     }
 
     private fun sendToSession(session: WebSocketSession, message: Any) {

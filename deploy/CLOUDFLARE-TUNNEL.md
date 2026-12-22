@@ -209,7 +209,7 @@ curl -N -H 'Accept: text/event-stream' "https://api.<도메인>/sse-stream"
 
 ### 채팅 WebSocket
 
-nginx는 `proxy_read_timeout 3600s`로 잡아 뒀지만, **Cloudflare 엣지의 유휴 종료는 그것과 별개다.** **하트비트는 없다(2026-10-04 확인).** 서버(`geekchat/websocket`)는 ping을 보내지 않고, 웹(`lib/chat-socket.ts`)은 끊기면 2.5초부터 최대 30초 간격으로 다시 붙기만 한다. 그래서 조용한 대화는 엣지에서 끊긴 뒤 재연결로 이어진다. 출시를 막지는 않는다. 개선은 서버가 주기적으로 ping 제어 프레임을 보내는 것이다. 브라우저는 ping에 pong을 자동으로 돌려주므로 클라이언트를 바꿀 필요가 없다. 클라이언트가 JSON ping을 보내는 방식은 서버가 모르는 프레임을 `UNKNOWN_EVENT`로 거절하므로 서버 변경 없이는 안 된다.
+nginx는 `proxy_read_timeout 3600s`로 잡아 뒀지만, **Cloudflare 엣지의 유휴 종료는 그것과 별개다.** 그래서 서버(`geekchat/websocket`의 `WebSocketHeartbeat`)가 25초마다 ping 제어 프레임을 보낸다. 브라우저와 OkHttp는 pong으로 자동 응답하므로 클라이언트를 바꿀 필요가 없고, 조용한 대화도 양방향으로 데이터가 흐른다. 60초 넘게 pong이 없으면 서버가 `4500`으로 닫고, 클라이언트는 일반 끊김처럼 다시 붙는다.
 
 ## 알려진 미해결 항목
 
@@ -217,7 +217,7 @@ nginx는 `proxy_read_timeout 3600s`로 잡아 뒀지만, **Cloudflare 엣지의 
 |---|---|
 | 네트워크 이름 | **추론값.** 절차 3번에서 확인 필요 |
 | SSE 엣지 버퍼링 | **미검증.** 실계정 스트림으로 하트비트 확인 필요 (위 절 참고) |
-| 채팅 WS 하트비트 | **없음(2026-10-04 확인).** 조용한 대화는 엣지에서 끊긴 뒤 웹이 재연결한다. 출시 비차단. 개선(서버의 주기 ping 제어 프레임)은 백로그 |
+| 채팅 WS 하트비트 | 서버가 25초마다 ping을 보낸다. **터널을 거쳐 pong이 돌아오는지는 미확인.** 돌아오지 않으면 모든 연결이 길어야 약 85초마다 끊긴다. 개통 날 채팅에 연결해 아무것도 보내지 않고 3분 동안 유지되는지, `docker logs ssa-geekchat`에 `ws_heartbeat_closed`가 몰리지 않는지 본다 |
 | 방문자 주소 복원의 신뢰 대역 | nginx는 `172.16.0.0/12`에서 온 요청의 `CF-Connecting-IP`만 믿는다. 로컬에서는 확인했고(2026-12-22), **서버에서는 미확인.** 첫 배포 때 아래 "신뢰 대역 확인"을 한다 |
 | cloudflared 로그의 토큰 | nginx의 `/chat/ws` 로그에서는 채팅 토큰(`?token=`)을 뺐다. cloudflared는 nginx에 닿지 못한 요청의 목적지 주소를 `dest`로 남긴다(소스 `connection/quic_connection.go`의 "Request failed", 실측은 안 함). 배포 때 nginx가 재시작하는 순간 다시 붙는 연결이 해당한다. 개통 날 nginx를 잠깐 멈추고 가짜 토큰으로 연결해 `docker logs`로 확인하고, 찍히면 터널 전송 방식이나 로그 보관을 정한다 |
 | CORS | 웹 정식 출처가 정해져야 한다. 넣을 곳은 셋이다. `CORS_ALLOWED_ORIGINS`(SSA. `allowCredentials`라 와일드카드가 안 되고 정확한 출처만), `GEEKCHAT_FRONTEND_URL`(정식 출처. OAuth 귀환지이기도 하다), `GEEKCHAT_FRONTEND_ORIGIN_PATTERNS`(그 밖에 허용할 출처, 와일드카드 가능). GeekChat의 허용 목록은 뒤 둘의 합집합이다 |
