@@ -47,6 +47,10 @@ jobs:
 
       - name: Setup Gradle (build cache 포함)
         uses: gradle/actions/setup-gradle@v4
+        with:
+          # 기본값은 기본 브랜치(main)에서만 캐시를 저장한다. 통합 브랜치가 develop이라 그대로 두면 저장된 캐시가 없어
+          # 실행마다 의존성을 전부 새로 받고, Maven Central의 429로 테스트 전에 실패한다. PR은 develop의 캐시를 읽기만 한다.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
