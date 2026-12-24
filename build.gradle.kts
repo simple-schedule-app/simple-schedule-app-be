@@ -17,6 +17,7 @@ tasks.register("buildAll") {
     dependsOn(":common:build", ":course:build", ":notification:build", ":app:build")
     dependsOn(gradle.includedBuild("geekchat").task(":app:build"))
     // GeekChat 테스트는 대부분 :app에 있지만, 모듈 internal을 보는 단위 테스트는 그 모듈에 둔다(WebSocketSendLockTest).
-    // :app:build는 다른 모듈의 test를 돌리지 않으므로 명시한다.
+    // :app:build는 다른 모듈의 test를 돌리지 않으므로 명시한다. 모듈에 첫 테스트를 넣을 때 여기에도 더한다.
     dependsOn(gradle.includedBuild("geekchat").task(":websocket:test"))
+    dependsOn(gradle.includedBuild("geekchat").task(":ai:test"))
 }
