@@ -112,7 +112,13 @@ public class FcmService {
     public ApiFuture<String> retryFcmNotification(FcmSendRequest event) {
         List<FcmToken> fcmTokens = findTargetTokens(event);
         if (fcmTokens.isEmpty()) {
-            log.info("재시도 대상에게 FCM 토큰이 없어 보내지 않고 실패 기록을 정리한다. targetId: {}", event.targetId());
+            // 실패 기록은 성공한 때와 똑같이 정리된다. 버린 이유와 건수는 이 로그로만 갈린다
+            if (event.fcmToken() == null) {
+                log.info("재시도 대상에게 FCM 토큰이 없어 보내지 않고 실패 기록을 정리한다. targetId: {}", event.targetId());
+            } else {
+                log.info("실패한 기기의 토큰이 지워졌거나 다른 회원의 것이 되어 보내지 않고 실패 기록을 정리한다. targetId: {}",
+                        event.targetId());
+            }
             return ApiFutures.immediateFuture(null);
         }
 
