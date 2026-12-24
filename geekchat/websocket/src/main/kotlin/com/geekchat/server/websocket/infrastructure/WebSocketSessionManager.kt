@@ -9,6 +9,9 @@ import kotlin.concurrent.withLock
 @Component
 class WebSocketSessionManager {
 
+    // Add to and remove from a user's set only inside compute on this map. Otherwise the last session leaving can
+    // drop the set while a new one is being added to it, and the new session gets no messages and no pings.
+    // The user's rooms are dropped inside it too, or they could vanish after the new session joined them.
     private val userSessions = ConcurrentHashMap<String, MutableSet<WebSocketSession>>()
     private val sessionToUser = ConcurrentHashMap<String, String>()
     private val userRooms = ConcurrentHashMap<String, MutableSet<String>>()
@@ -34,18 +37,19 @@ class WebSocketSessionManager {
             return RegistrationResult.RateLimited
         }
 
-        val sessions = userSessions.computeIfAbsent(userId) {
-            ConcurrentHashMap.newKeySet()
+        var result: RegistrationResult = RegistrationResult.MaxConnectionsExceeded
+        userSessions.compute(userId) { _, current ->
+            val sessions = current ?: ConcurrentHashMap.newKeySet()
+            if (sessions.size < MAX_CONNECTIONS_PER_USER) {
+                lastSeen[session.id] = now
+                sessionToUser[session.id] = userId // before add: a session closed right after it must be removable
+                sessions.add(session)
+                lastConnectionTime[userId] = now
+                result = RegistrationResult.Success
+            }
+            sessions
         }
-        if (sessions.size >= MAX_CONNECTIONS_PER_USER) {
-            return RegistrationResult.MaxConnectionsExceeded
-        }
-
-        lastSeen[session.id] = now
-        sessions.add(session)
-        sessionToUser[session.id] = userId
-        lastConnectionTime[userId] = now
-        return RegistrationResult.Success
+        return result
     }
 
     fun markSeen(session: WebSocketSession, now: Long = System.currentTimeMillis()) {
@@ -63,11 +67,14 @@ class WebSocketSessionManager {
         sendLocks.remove(session.id)
         lastSeen.remove(session.id)
         val userId = sessionToUser.remove(session.id) ?: return
-        val sessions = userSessions[userId] ?: return
-        sessions.remove(session)
-        if (sessions.isEmpty()) {
-            userSessions.remove(userId)
-            userRooms.remove(userId)
+        userSessions.computeIfPresent(userId) { _, sessions ->
+            sessions.remove(session)
+            if (sessions.isEmpty()) {
+                userRooms.remove(userId)
+                null
+            } else {
+                sessions
+            }
         }
     }
 
