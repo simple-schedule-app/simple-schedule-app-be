@@ -7,9 +7,8 @@ package com.geekchat.server.room.domain.event
  * room so subsequent broadcasts reach them. Replaces the previous direct call into
  * WebSocketBroadcaster.joinRoom, removing the room→websocket coupling.
  *
- * Handled synchronously (plain @EventListener at the publish point), so timing is
- * identical to the former direct call — this is in-memory session bookkeeping with
- * no transaction-commit ordering constraint.
+ * Publish it inside the transaction that saves the membership: it is handled after that
+ * transaction commits, on the same thread, and not at all if it rolls back or there is none.
  */
 data class RoomMemberJoined(
     val userId: String,
