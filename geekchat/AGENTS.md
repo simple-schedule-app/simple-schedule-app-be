@@ -106,7 +106,7 @@ geek-chat-server-v2/
 2. **도메인 → JPA 매핑**: JPA 엔티티에 `toDomain()` 인스턴스 메서드 + `fromDomain()` companion. 도메인은 JPA를 모른다.
 3. **JPA 엔티티는 `class` + `var`**. 도메인 모델은 `data class` + `val`. `with*` 메서드로 불변 업데이트.
 4. **Soft delete**: 메시지/방은 `@SQLRestriction("deleted_at IS NULL")`. **유저는 `status` enum 사용** (조인 깨짐 방지).
-5. **WebSocket 브로드캐스트**: `ApplicationEventPublisher.publishEvent(ChatEvent.X)` → `ChatEventListener` (`@TransactionalEventListener(AFTER_COMMIT)` + `@Async`)에서 처리. 트랜잭션 커밋 전 발송 방지.
+5. **WebSocket 브로드캐스트**: `ApplicationEventPublisher.publishEvent(ChatEvent.X)` → `ChatEventListener` (`@TransactionalEventListener(AFTER_COMMIT)` + `@Async`)에서 처리. 트랜잭션 커밋 전 발송 방지. `RoomMemberJoined`(세션을 방에 등록)는 참여 응답 전에 끝나야 하므로 `@Async`를 붙이지 않는다. 이벤트는 트랜잭션 안에서 발행한다(밖에서 발행하면 조용히 버려진다).
 6. **JWT subject = userId**. JwtAuthenticationFilter가 SecurityContext에 userId(String)를 principal로 세팅. 컨트롤러에서 `@AuthenticationPrincipal userId: String`로 받음.
 7. **`@field:NotBlank`/`@field:Pattern`**으로 request DTO 검증. Bean Validation 사용.
 8. **멱등성**: 메시지 전송은 `clientMessageId` UNIQUE 제약 + 사전 조회 + race-condition catch 3중 방어.

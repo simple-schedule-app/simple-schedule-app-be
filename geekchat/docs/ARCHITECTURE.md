@@ -96,6 +96,7 @@ service.action()                    ChatEventListener
 - `MessageRead` — 읽음 표시 후 → `read_update`
 - `RoomExpiring` — 만료 10분 전 → `room_expiring` (스케줄러 발행, `@EventListener` 비트랜잭션)
 - `RoomExpired` — 방 정리 후 → `room_expired`
+- `RoomMemberJoined`: 멤버 저장 후 → 사용자의 세션을 방에 등록 (WS 전송 없음. AFTER_COMMIT이지만 `@Async`가 아니라 응답 전에 끝난다)
 - `MessageExpired` — 메시지 hard delete 후 → `message_expired`
 - `UserConnected` / `UserDisconnected` — 향후 presence 기능용 (현재 listener 없음)
 
@@ -198,7 +199,7 @@ fun handle(...): ResponseEntity<*> =
 | `AuthService.refreshToken` | `@Transactional` | rotation: 삭제 + 발급 |
 | `MessageService.sendMessage` | `@Transactional` | 메시지 + 방 lastMessageAt + 이벤트 |
 | `ChatRoomService.createRoom` | `@Transactional` | 방 + 멤버 + 이벤트 |
-| `InviteLinkService.joinByInviteCode` | `@Transactional` | 멤버 추가 + 사용 횟수 증가 |
+| `InviteLinkService.joinByInviteCode` | `@Transactional` | 멤버 추가 + 사용 횟수 증가 + 이벤트 |
 | Scheduler 메서드 | `@Transactional` | AFTER_COMMIT 이벤트 위해 필수 |
 
 조회 전용 메서드는 `@Transactional(readOnly = true)`로 명시 권장 (현재 일부만 적용).

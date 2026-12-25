@@ -18,12 +18,11 @@ class ChatEventListener(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * Register the user's live sessions with the room on join. Synchronous (plain
-     * @EventListener, runs inline at the publish point) so timing matches the former
-     * direct ChatRoomService/InviteLinkService -> broadcaster.joinRoom call. This is
-     * in-memory session bookkeeping with no transaction-commit ordering constraint.
+     * Subscribe the user's live sessions to the room once the membership is committed. Before that, a join that
+     * rolls back would leave a non-member receiving the room's messages until they disconnect. Not @Async: the
+     * user must be subscribed before the join response goes out.
      */
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onRoomMemberJoined(event: RoomMemberJoined) {
         broadcaster.joinRoom(event.userId, event.roomId)
     }
