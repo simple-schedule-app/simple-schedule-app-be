@@ -33,6 +33,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-hateoas") // Phase 7: HAL auto-config for EntityModel
 
     runtimeOnly("org.postgresql:postgresql")
+
+    // Real PostgreSQL for what H2 does not show (error texts, rejected characters). Needs Docker; versions from Boot.
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
 }
 
 // Local dev convenience: `./gradlew :app:bootRun` (and IDE bootRun) default to the

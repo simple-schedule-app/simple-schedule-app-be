@@ -24,7 +24,7 @@ v1(NestJS)을 Kotlin/Spring Boot + JPA + Raw WebSocket으로 마이그레이션�
 | WebSocket | Spring WebSocket (Raw, no STOMP) |
 | 인증 | JWT (jjwt 0.12.5), BCrypt (Spring Security) |
 | 빌드 | Gradle 8.12 (Kotlin DSL) |
-| 테스트 | JUnit 5, MockK 1.13.12, H2(MODE=PostgreSQL) |
+| 테스트 | JUnit 5, MockK 1.13.12, H2(MODE=PostgreSQL), Testcontainers(PostgreSQL 16, Docker 필요) |
 | 배포 | Docker Compose, Nginx (TLS termination), Let's Encrypt |
 | 프로필 | `default`(prod, validate, PostgreSQL) / `local`(update, 로컬 PostgreSQL) / `dev`(show-sql만) / `test`(create-drop, H2) |
 
@@ -110,7 +110,7 @@ geek-chat-server-v2/
 6. **JWT subject = userId**. JwtAuthenticationFilter가 SecurityContext에 userId(String)를 principal로 세팅. 컨트롤러에서 `@AuthenticationPrincipal userId: String`로 받음.
 7. **`@field:NotBlank`/`@field:Pattern`**으로 request DTO 검증. Bean Validation 사용.
 8. **멱등성**: 메시지 전송은 `clientMessageId` UNIQUE 제약 + 사전 조회 + race-condition catch 3중 방어.
-9. **테스트 작성 시**: 단위는 MockK, 통합은 `@SpringBootTest @ActiveProfiles("test", "dev")` + H2(MODE=PostgreSQL). geekchat에는 Testcontainers 테스트가 없다.
+9. **테스트 작성 시**: 단위는 MockK, 통합은 `@SpringBootTest @ActiveProfiles("test", "dev")` + H2(MODE=PostgreSQL). H2가 운영과 다르게 답하는 것(오류 문구, 거부하는 글자)은 `DbErrorLogPrivacyTest`처럼 프로필 없이 Testcontainers PostgreSQL에 붙인다.
 10. **로그에 메시지 content 포함 시**: `// TODO: Remove content from log before production` 주석 필수.
 
 ## 7. 빌드/실행/테스트 명령
@@ -145,7 +145,7 @@ docker compose down
 | `dev` | (지정 안 함) | (지정 안 함) | show-sql만. 통합 테스트(`test`,`dev`)와 공유 |
 | `test` | H2 in-memory (MODE=PostgreSQL) | **create-drop** | JVM 테스트. 빠른 부팅 |
 
-실제 PostgreSQL에 대한 방언 검증 테스트는 아직 없다. 필요하면 SSA의 `ScheduleOverlapQuery*Test`(Testcontainers) 패턴을 참고한다.
+실제 PostgreSQL에 붙는 테스트는 `DbErrorLogPrivacyTest` 하나다(운영의 접속 설정을 그대로 쓴다). 방언 검증 테스트는 아직 없다. 필요하면 SSA의 `ScheduleOverlapQuery*Test` 패턴을 참고한다.
 
 ## 9. 주요 환경 변수
 

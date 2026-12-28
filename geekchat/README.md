@@ -50,7 +50,7 @@ docker compose -f docker-compose.dev.yml up -d
 curl http://localhost:8080/health
 # {"status":"ok","db":"connected",...}
 
-# 테스트 (H2, 컨테이너 불필요)
+# 테스트 (H2. DbErrorLogPrivacyTest만 Docker 필요)
 ./gradlew test
 
 # 의존성 기동 종료 (데이터 보존)
