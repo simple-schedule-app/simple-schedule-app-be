@@ -20,6 +20,17 @@ interface ChatRoomMemberRepository {
     fun findAllByChatRoomId(chatRoomId: String): List<ChatRoomMember>
     fun findAllByUserId(userId: String): List<ChatRoomMember>
     fun save(member: ChatRoomMember): ChatRoomMember
+
+    /**
+     * Moves the member's read position forward to [readAt], atomically: of simultaneous calls the latest time stays.
+     * Returns whether it moved: false when it is already there or later, or when there is no such member.
+     *
+     * A member this transaction loaded before keeps its old position, even if loaded again.
+     *
+     * Locks the member until the transaction ends. A transaction that also writes the room must write the room first.
+     */
+    fun advanceLastReadAt(userId: String, chatRoomId: String, readAt: Instant): Boolean
+
     fun existsByUserIdAndChatRoomId(userId: String, chatRoomId: String): Boolean
     fun deleteAllByChatRoomId(chatRoomId: String)
 }

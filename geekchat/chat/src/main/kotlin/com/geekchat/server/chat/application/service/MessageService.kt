@@ -97,6 +97,10 @@ class MessageService(
             chatRoomRepository.save(room.withLastMessageAt(saved.createdAt))
         }
 
+        // Whoever writes in a room has read it. The same instant as lastMessageAt, or the sender's own message would
+        // look unread to them. No MessageRead: the sender's sessions learn it from new_message.
+        chatRoomMemberRepository.advanceLastReadAt(senderId, roomId, saved.createdAt)
+
         // Publish domain event (broadcast happens AFTER_COMMIT)
         eventPublisher.publishEvent(
             MessageSent(
@@ -181,10 +185,9 @@ class MessageService(
             return Either.Left(ChatError.MessageNotFound(lastReadMessageId))
         }
 
-        val updated = member.withMarkReadAt(message.createdAt)
-        if (updated !== member) {
-            chatRoomMemberRepository.save(updated)
-
+        // `member` only spares the write when it already says so; the database decides whether the position moves.
+        val alreadyRead = member.withMarkReadAt(message.createdAt) === member
+        if (!alreadyRead && chatRoomMemberRepository.advanceLastReadAt(userId, roomId, message.createdAt)) {
             eventPublisher.publishEvent(
                 MessageRead(
                     roomId = roomId,

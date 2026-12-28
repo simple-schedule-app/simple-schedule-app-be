@@ -24,6 +24,8 @@ data class RoomListResponse(
     val type: String,
     val name: String?,
     val lastMessageAt: String?,
+    /** The requesting user's own read position; null if they never read the room. */
+    val lastReadAt: String?,
     val expiresAt: String?,
     val members: List<RoomMemberResponse>,
 ) {
@@ -33,6 +35,7 @@ data class RoomListResponse(
             type = roomWithMembers.room.type.name,
             name = roomWithMembers.room.name,
             lastMessageAt = roomWithMembers.room.lastMessageAt?.toString(),
+            lastReadAt = roomWithMembers.myLastReadAt?.toString(),
             expiresAt = roomWithMembers.room.expiresAt?.toString(),
             members = roomWithMembers.members.map { RoomMemberResponse.from(it) },
         )

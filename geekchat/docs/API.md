@@ -139,6 +139,7 @@ OAuth 후 닉네임 입력 완료.
       "type": "DIRECT",
       "name": null,
       "lastMessageAt": "2026-04-15T...",
+      "lastReadAt": "2026-04-15T...",
       "expiresAt": null,
       "members": [
         {"userId": "uuid", "nickname": "...", "profileImageUrl": null}
@@ -147,6 +148,8 @@ OAuth 후 닉네임 입력 완료.
   ]
   ```
   `lastMessageAt` DESC 정렬.
+  - `lastReadAt`: **요청한 사용자**가 이 방을 읽은 위치(읽은 메시지의 `createdAt`). 한 번도 읽지 않았으면 `null`. `mark_read`와 메시지 전송이 앞으로만 옮긴다. 마지막 메시지가 내가 보낸 것이면 `lastMessageAt`과 같다(이 동작이 배포된 뒤에 보낸 메시지부터). 다른 멤버의 읽은 위치는 싣지 않는다. 방 생성(3.2)과 초대 참여(4.2) 응답에는 없다
+  - 한계: 마지막 메시지가 만료나 burn-after-read로 지워져도 `lastMessageAt`은 그대로다. 읽기 전에 지워졌으면 남은 메시지를 모두 읽어도 다음 메시지가 올 때까지 `lastReadAt`이 `lastMessageAt`보다 이르다
   > HATEOAS(Phase 7): 목록은 plain 최상위 배열 유지 — `_embedded`/per-element `_links` 없음(프론트 배열 계약 보존).
 
 ### 3.2 [ROOM] POST /api/rooms

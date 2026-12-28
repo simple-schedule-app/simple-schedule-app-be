@@ -35,6 +35,7 @@ class MessageServiceTest {
 
     @BeforeEach
     fun setUp() {
+        every { chatRoomMemberRepository.advanceLastReadAt(any(), any(), any()) } returns true
         service = MessageService(messageRepository, chatRoomRepository, chatRoomMemberRepository, userRepository, eventPublisher)
     }
 
@@ -102,7 +103,7 @@ class MessageServiceTest {
         val result = service.markAsRead("r1", "u1", "m1")
 
         assertTrue(result.isRight)
-        verify(exactly = 1) { chatRoomMemberRepository.save(any()) }
+        verify(exactly = 1) { chatRoomMemberRepository.advanceLastReadAt("u1", "r1", message.createdAt) }
     }
 
     @Test

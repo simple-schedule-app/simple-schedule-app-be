@@ -58,6 +58,7 @@
                            ├─ existsByUserIdAndChatRoomId() ← 멤버십
                            ├─ messageRepository.save(Message)
                            ├─ chatRoomRepository.save(room.withLastMessageAt())
+                           ├─ chatRoomMemberRepository.advanceLastReadAt(발신자) ← 방 다음에 멤버 (만료 스케줄러와 같은 락 순서)
                            └─ eventPublisher.publishEvent(ChatEvent.MessageSent)
                                        │
 5. ChatWebSocketHandler    sendToSession(session, "message_ack")  ← 발신자에게
@@ -93,7 +94,7 @@ service.action()                    ChatEventListener
 
 이벤트 종류:
 - `MessageSent` — 메시지 저장 후 → `new_message` WS 브로드캐스트
-- `MessageRead` — 읽음 표시 후 → `read_update`
+- `MessageRead`: `mark_read`로 읽은 위치가 움직인 후 → `read_update` (메시지 전송으로 움직인 것은 발행하지 않는다)
 - `RoomExpiring` — 만료 10분 전 → `room_expiring` (스케줄러 발행, `@EventListener` 비트랜잭션)
 - `RoomExpired` — 방 정리 후 → `room_expired`
 - `RoomMemberJoined`: 멤버 저장 후 → 사용자의 세션을 방에 등록 (WS 전송 없음. AFTER_COMMIT이지만 `@Async`가 아니라 응답 전에 끝난다)
@@ -197,7 +198,8 @@ fun handle(...): ResponseEntity<*> =
 |---|---|---|
 | `AuthService.devLogin` | `@Transactional` | User + UserProvider + RefreshToken 생성 |
 | `AuthService.refreshToken` | `@Transactional` | rotation: 삭제 + 발급 |
-| `MessageService.sendMessage` | `@Transactional` | 메시지 + 방 lastMessageAt + 이벤트 |
+| `MessageService.sendMessage` | `@Transactional` | 메시지 + 방 lastMessageAt + 발신자 lastReadAt + 이벤트 |
+| `MessageService.markAsRead` | `@Transactional` | 멤버 lastReadAt(조건부 UPDATE) + burn 삭제 + 이벤트 |
 | `ChatRoomService.createRoom` | `@Transactional` | 방 + 멤버 + 이벤트 |
 | `InviteLinkService.joinByInviteCode` | `@Transactional` | 멤버 추가 + 사용 횟수 증가 + 이벤트 |
 | Scheduler 메서드 | `@Transactional` | AFTER_COMMIT 이벤트 위해 필수 |
