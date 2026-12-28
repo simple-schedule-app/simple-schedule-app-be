@@ -48,7 +48,7 @@ class RoomExpirationScheduler(
 
             warnedRoomIds.remove(room.id)
             eventPublisher.publishEvent(RoomExpired(roomId = room.id, roomName = room.name))
-            log.info("room_expired roomId={} roomName={}", room.id, room.name)
+            log.info("room_expired roomId={}", room.id)
         }
 
         // 3. Clean stale entries from warnedRoomIds (older than 1 hour)

@@ -1,5 +1,7 @@
 package com.geekchat.server.websocket.infrastructure.config
 
+import com.geekchat.server.websocket.infrastructure.TokenFreeErrorLogDecorator
+import com.geekchat.server.websocket.infrastructure.WebSocketSessionManager
 import com.geekchat.server.websocket.presentation.ChatWebSocketHandler
 import com.geekchat.server.common.config.AppProperties
 import org.springframework.context.annotation.Configuration
@@ -11,6 +13,7 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 @EnableWebSocket
 class WebSocketConfig(
     private val chatWebSocketHandler: ChatWebSocketHandler,
+    private val sessionManager: WebSocketSessionManager,
     private val appProperties: AppProperties,
 ) : WebSocketConfigurer {
 
@@ -23,7 +26,7 @@ class WebSocketConfig(
             .filter { it.isNotBlank() }
 
         registry
-            .addHandler(chatWebSocketHandler, "/ws")
+            .addHandler(TokenFreeErrorLogDecorator(chatWebSocketHandler, sessionManager), "/ws")
             .setAllowedOriginPatterns(*patterns.toTypedArray())
     }
 }
