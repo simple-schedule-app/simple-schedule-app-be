@@ -68,6 +68,13 @@ spring:
 
 server:
   port: ${PORT:8080}
+  servlet:
+    context-parameters:
+      # Longest WebSocket text message, all its frames together, in characters (Tomcat's default is 8192). A longer
+      # one closes the connection with 1009 and no error frame, so this stays well above Message.MAX_CONTENT_LENGTH:
+      # content of that length fits even if a client escapes every character to \uXXXX. Tomcat allocates 2 bytes per
+      # character for each connection up front (64 KB here, at most 200 connections below).
+      "[org.apache.tomcat.websocket.textBufferSize]": 32768
   tomcat:
     accept-count: 10
     max-connections: 200

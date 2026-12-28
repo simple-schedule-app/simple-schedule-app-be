@@ -55,6 +55,10 @@ class MessageService(
             return Either.Left(ChatError.EmptyMessage())
         }
 
+        if (content.length > Message.MAX_CONTENT_LENGTH) {
+            return Either.Left(ChatError.MessageTooLong(Message.MAX_CONTENT_LENGTH))
+        }
+
         // Reply target validation: must exist and belong to the same room.
         if (replyToMessageId != null) {
             val replyTo = messageRepository.findById(replyToMessageId)

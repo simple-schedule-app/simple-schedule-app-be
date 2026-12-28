@@ -46,6 +46,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 }
 ```
 - `clientMessageId`: 클라이언트 생성 UUID (멱등성 키, 전역 UNIQUE 제약). 같은 발신자가 같은 방에 같은 값으로 다시 보내면 저장된 메시지로 `message_ack`가 온다. 다른 발신자나 다른 방의 메시지가 이미 그 값을 쓰고 있으면 `error`(`SEND_FAILED`, "Message not found: {clientMessageId}")가 온다. 이때는 새 UUID로 다시 보낸다
+- `content`: 비었거나 공백뿐이면 거절한다. 길이 상한은 4,000(`Message.MAX_CONTENT_LENGTH`)이고, 받은 그대로(앞뒤 공백 포함)의 UTF-16 길이로 센다(JS와 Kotlin의 `.length`. 이모지는 보통 2). 넘으면 저장하지 않고 `error`(`SEND_FAILED`, "Message too long (max 4000)")로 답하며 연결은 그대로다
 - `ttlSeconds`: 0(영구) / 30 / 300 / 3600 / 86400. 메시지가 자동 삭제되는 시간(초)
 
 응답:
@@ -167,6 +168,8 @@ ChatRoomMember.lastReadAt 갱신 (forward-only). 모든 멤버에게 `read_updat
 |---|---|
 | `1000` (NORMAL) | 클라이언트 정상 종료 |
 | `1008` (POLICY_VIOLATION) | 인증/Rate Limit/Max Connections |
+| `1003` (NOT_ACCEPTABLE) | 바이너리 메시지. 지원하지 않는다(8,192바이트를 넘으면 `1009`) |
+| `1009` (TOO_BIG) | 텍스트 메시지 하나(JSON 전체, 여러 프레임으로 나뉘면 합친 길이)가 32,768자를 넘음(`application.yml`의 `textBufferSize`). `error` 프레임 없이 닫힌다. 본문 상한을 지키면 이스케이프로 늘어나도 여기에 닿지 않는다 |
 | `1011` (SERVER_ERROR) | 서버 내부 오류 |
 | `4500` (SESSION_NOT_RELIABLE) | 60초 넘게 ping에 답이 없음. 재연결 대상 |
 
