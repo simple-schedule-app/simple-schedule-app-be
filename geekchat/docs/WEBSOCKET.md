@@ -204,6 +204,7 @@ class ChatWebSocketClient {
 - 핸들러: `adapter/in/websocket/ChatWebSocketHandler.kt`
 - 세션 관리: `adapter/in/websocket/WebSocketSessionManager.kt`
 - 하트비트(ping, 무응답 세션 종료): `websocket/` 모듈의 `infrastructure/WebSocketHeartbeat.kt`
+- 핸들러 예외 처리(토큰을 뺀 로그, 1011 종료): `websocket/` 모듈의 `infrastructure/TokenFreeErrorLogDecorator.kt`
 - 브로드캐스트 어댑터: `adapter/in/websocket/WebSocketBroadcasterAdapter.kt`
 - 도메인 이벤트 → WS 변환: `adapter/in/websocket/ChatEventListener.kt`
 - 설정: `infrastructure/config/WebSocketConfig.kt` (path `/ws` 등록 + CORS)
