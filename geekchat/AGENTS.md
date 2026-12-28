@@ -198,14 +198,14 @@ docker compose down
 | 요청 유형 | 권장 에이전트 / 스킬 |
 |---|---|
 | 코드베이스 탐색 ("X 함수 어디 있어?") | `Explore` 서브에이전트 |
-| 새 기능 설계 ("임시 방 기능 추가") | `Plan` 서브에이전트 → 검토 → `executor` |
-| 버그 수정 (재현 가능) | `oh-my-claudecode:debugger` 또는 `tdd` 스킬 |
-| 리팩토링 (구조만 변경, 기능 동일) | `oh-my-claudecode:code-simplifier` |
-| 보안 이슈 검토 | `oh-my-claudecode:security-reviewer` |
-| 테스트 추가 | `oh-my-claudecode:test-engineer` 또는 `tdd` 스킬 |
-| 문서 업데이트 | `oh-my-claudecode:writer` |
-| 배포/인프라 변경 | 본 메인 에이전트 (또는 `executor`) |
-| Spring Boot/JPA 사용법 모르겠음 | `oh-my-claudecode:document-specialist` (공식 docs) |
+| 새 기능 설계 ("임시 방 기능 추가") | `Plan` 서브에이전트 → 검토 → 메인 에이전트 |
+| 버그 수정 (재현 가능) | `work-runbooks` 의 bug-fix 런북, `diagnosing-bugs` 또는 `tdd` 스킬 |
+| 리팩토링 (구조만 변경, 기능 동일) | `work-runbooks` 의 refactoring 런북 |
+| 보안 이슈 검토 | 내장 `/security-review` |
+| 테스트 추가 | `tdd` 스킬 |
+| 문서 업데이트 | 메인 에이전트 |
+| 배포/인프라 변경 | 본 메인 에이전트 |
+| Spring Boot/JPA 사용법 모르겠음 | 메인 에이전트가 공식 문서를 확인 (`fact-check-first`) |
 
 ## 2. 작업 흐름 (3개 이상 파일 수정 시)
 
