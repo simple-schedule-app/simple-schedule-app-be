@@ -15,4 +15,13 @@ data class Message(
     val createdAt: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now(),
     val deletedAt: Instant? = null,
-)
+) {
+    companion object {
+        /**
+         * Longest content a user can send, in UTF-16 units as received (`.length` in Kotlin and JS), so an emoji
+         * counts as two. Checked when a message is sent, not in the constructor: rows stored before the limit
+         * must still load. The clients must use the same number, so do not change it here alone.
+         */
+        const val MAX_CONTENT_LENGTH = 4_000
+    }
+}
