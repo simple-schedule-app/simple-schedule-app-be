@@ -91,7 +91,7 @@ geek-chat-server-v2/
 |---|---|---|
 | **User** | 채팅 사용자. `passwordHash`(로컬) 또는 `UserProvider`(OAuth) 보유. `status: ACTIVE/WITHDRAWN`. | `domain/model/User.kt` |
 | **UserProvider** | OAuth 연동 정보. (provider, providerId) UNIQUE. 한 User에 여러 provider 가능. | `domain/model/UserProvider.kt` |
-| **ChatRoom** | 대화방. `type: DIRECT(1:1, 최대 2명) / GROUP(최대 100명)`. `expiresAt?` 있으면 임시 방. | `domain/model/ChatRoom.kt` |
+| **ChatRoom** | 대화방. `type: DIRECT(1:1, 최대 2명) / GROUP(최대 100명)`. `expiresAt?` 있으면 임시 방. `lastMessageAt`은 `ChatRoomRepository.recordMessageAt`(필요한 컬럼만 UPDATE)으로만 옮긴다. | `domain/model/ChatRoom.kt` |
 | **ChatRoomMember** | (user, room) 멤버십. `lastReadAt`로 읽음 표시 추적. 이 값은 `ChatRoomMemberRepository.advanceLastReadAt`(조건부 UPDATE)으로만 옮긴다. | `domain/model/ChatRoomMember.kt` |
 | **Message** | 메시지. `clientMessageId` UUID 멱등성 키. `expiresAt?` 있으면 자동 삭제. | `domain/model/Message.kt` |
 | **InviteLink** | 8자 코드 초대 링크. TTL + 사용 횟수 제한. | `domain/model/InviteLink.kt` |
@@ -102,7 +102,7 @@ geek-chat-server-v2/
 
 ## 6. 핵심 컨벤션 (꼭 지킬 것)
 
-1. **서비스는 예외 던지지 않는다.** `Either<ChatError, T>` 반환만. 컨트롤러에서 `fold`로 ResponseEntity 변환.
+1. **서비스는 예외 던지지 않는다.** `Either<ChatError, T>` 반환만. 컨트롤러에서 `fold`로 ResponseEntity 변환. `Left`를 돌려줘도 트랜잭션은 커밋되므로, 이미 쓴 것을 되돌려야 하면 `setRollbackOnly()`를 부른다(`MessageService.sendMessage`).
 2. **도메인 → JPA 매핑**: JPA 엔티티에 `toDomain()` 인스턴스 메서드 + `fromDomain()` companion. 도메인은 JPA를 모른다.
 3. **JPA 엔티티는 `class` + `var`**. 도메인 모델은 `data class` + `val`. `with*` 메서드로 불변 업데이트.
 4. **Soft delete**: 메시지/방은 `@SQLRestriction("deleted_at IS NULL")`. **유저는 `status` enum 사용** (조인 깨짐 방지).

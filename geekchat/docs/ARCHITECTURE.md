@@ -57,7 +57,7 @@
                            ├─ findByClientMessageId() ← idempotency check
                            ├─ existsByUserIdAndChatRoomId() ← 멤버십
                            ├─ messageRepository.save(Message)
-                           ├─ chatRoomRepository.save(room.withLastMessageAt())
+                           ├─ chatRoomRepository.recordMessageAt() ← 방의 lastMessageAt을 앞으로만. 방이 그사이 만료됐으면 저장을 되돌리고 거절
                            ├─ chatRoomMemberRepository.advanceLastReadAt(발신자) ← 방 다음에 멤버 (만료 스케줄러와 같은 락 순서)
                            └─ eventPublisher.publishEvent(ChatEvent.MessageSent)
                                        │
@@ -198,7 +198,7 @@ fun handle(...): ResponseEntity<*> =
 |---|---|---|
 | `AuthService.devLogin` | `@Transactional` | User + UserProvider + RefreshToken 생성 |
 | `AuthService.refreshToken` | `@Transactional` | rotation: 삭제 + 발급 |
-| `MessageService.sendMessage` | `@Transactional` | 메시지 + 방 lastMessageAt + 발신자 lastReadAt + 이벤트 |
+| `MessageService.sendMessage` | `@Transactional` | 메시지 + 방 lastMessageAt + 발신자 lastReadAt + 이벤트. 방이 그사이 만료됐으면 전부 롤백 |
 | `MessageService.markAsRead` | `@Transactional` | 멤버 lastReadAt(조건부 UPDATE) + burn 삭제 + 이벤트 |
 | `ChatRoomService.createRoom` | `@Transactional` | 방 + 멤버 + 이벤트 |
 | `InviteLinkService.joinByInviteCode` | `@Transactional` | 멤버 추가 + 사용 횟수 증가 + 이벤트 |

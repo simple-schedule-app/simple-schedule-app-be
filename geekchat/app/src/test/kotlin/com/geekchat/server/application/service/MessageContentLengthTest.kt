@@ -23,7 +23,7 @@ class MessageContentLengthTest {
         every { findByClientMessageId(any()) } returns null
         every { save(any()) } answers { firstArg() }
     }
-    private val rooms = mockk<ChatRoomRepository> { every { findById(any()) } returns null }
+    private val rooms = mockk<ChatRoomRepository> { every { recordMessageAt(any(), any()) } returns true }
     private val members = mockk<ChatRoomMemberRepository> {
         every { existsByUserIdAndChatRoomId("member", "room") } returns true
         every { existsByUserIdAndChatRoomId("stranger", "room") } returns false
