@@ -9,6 +9,8 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+  flyway:
+    enabled: false # H2 gets its schema from the entities; the migrations are tested on PostgreSQL (Flyway*Test)
   main:
     lazy-initialization: false
 

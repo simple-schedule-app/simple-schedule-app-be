@@ -138,6 +138,8 @@ WHERE u.account_id IS NULL AND l.id IS NULL;                            -- (0)
 
 V 번호로 두면 Flyway가 자동 실행하므로 여기에만 둔다. 롤백한 뒤에는 V4, V5 파일과 가입 이중 기록 코드를 함께 되돌린 이미지로 배포한다.
 
+geekchat V2(`users.account_id` UNIQUE)가 적용된 뒤라면 아래 첫 문장이 그 제약도 함께 지운다. 이력에는 V2가 남으므로 `DELETE FROM geekchat.flyway_schema_history WHERE version = '2';`도 실행한다. 빠뜨리면 나중에 컬럼만 UNIQUE 없이 돌아오고 `validate`는 알아채지 못한다.
+
 ```sql
 BEGIN;
 ALTER TABLE geekchat.users DROP COLUMN IF EXISTS account_id;
@@ -193,6 +195,6 @@ COMMIT;
 - **GeekChat 단독 인증을 닫는다**: GeekChat 자체 가입, 로그인, refresh, OAuth(Google, Naver)를 닫고, GeekChat은 SSA의 채팅 기능으로만 쓴다. Web과 Android의 GeekChat 별도 세션이 사라진다.
 - **다시 정한 결정**(오너 결정 2026-12-06, 계획 7.1): 결정 4(단일 시크릿, HS512)와 결정 9(GeekChat DDL은 SSA Flyway)는 "흡수 뒤 한 프로세스"를 전제로 했다. 검증자가 다른 컨테이너로 남으므로 다시 정했다.
   - 결정 4 → SSA가 Ed25519 개인키로 서명하고 SSA와 geekchat은 공개키로 검증한다. 병합 단계의 access는 24시간이고, 15분 access와 refresh `family_id` 재사용 탐지는 공개 전 별도 계획으로 한다.
-  - 결정 9 → geekchat DDL은 geekchat 자체 Flyway(운영 스키마 덤프를 V1 기준선으로)가 맡는다. `ssa.account`에 행을 만드는 백필은 V5처럼 SSA Flyway가 맡는다.
+  - 결정 9 → geekchat DDL은 geekchat 자체 Flyway(운영 스키마 덤프를 V1 기준선으로)가 맡는다. `ssa.account`에 행을 만드는 백필은 V5처럼 SSA Flyway가 맡는다. (2026-12-28 구현: 덤프 대신 이미 읽어 둔 구조 조회 결과로 만들고 같음을 비교했다. 계획 M10)
 - **미결 2(전환기 길이)**: 실사용자가 없고, 공개 주소의 Web 빌드가 운영 BE에 붙어 있지 않고, Android가 미출시면 0(한 릴리스 창 안의 순서)으로 둘 수 있다. 판정 조건과 순서는 계획의 M1에 있다.
 - **미결 1(법적 보존 기간)**은 그대로 남는다.

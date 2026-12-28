@@ -26,10 +26,10 @@ Spring MVC + Virtual Threads(Java 21)로 비동기 프레임워크 없이 다수
 
 | 프로필 | DB | ddl-auto | 용도 |
 |---|---|---|---|
-| (default) | MySQL | validate | 프로덕션. 스키마는 사람이 관리 |
-| `local` | MySQL (docker-compose.dev.yml) | update | 로컬 실행(자기완결: datasource+secret 포함) |
+| (default) | PostgreSQL | validate | 프로덕션. 스키마는 Flyway(`app/src/main/resources/db/migration`)가 바꾼다 |
+| `local` | PostgreSQL (docker-compose.dev.yml) | update | 로컬 실행(자기완결: datasource+secret 포함) |
 | `dev` | (상속) | update | JPA 개발 시맨틱. 통합 테스트와 공유 |
-| `test` | H2 (MODE=MySQL) | create-drop | JVM 테스트 |
+| `test` | H2 (MODE=PostgreSQL) | create-drop | JVM 테스트 |
 
 ## Local Development
 
@@ -50,7 +50,7 @@ docker compose -f docker-compose.dev.yml up -d
 curl http://localhost:8080/health
 # {"status":"ok","db":"connected",...}
 
-# 테스트 (H2. DbErrorLogPrivacyTest만 Docker 필요)
+# 테스트 (H2. Flyway*Test, DbErrorLogPrivacyTest 등은 Docker 필요)
 ./gradlew test
 
 # 의존성 기동 종료 (데이터 보존)

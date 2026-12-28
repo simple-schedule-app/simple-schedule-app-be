@@ -1,6 +1,6 @@
 # CI: 모든 PR과 main/develop 푸시에서 통합 빌드+테스트 (ADR-0003 Stage 1 — 단일 파이프라인)
 # - ./gradlew buildAll 하나로 SSA(common/course/notification) + GeekChat(:app)을 컴포지트로 빌드
-# - Kafka는 @EmbeddedKafka(in-JVM), SSA DB는 H2, GeekChat DB는 H2(PostgreSQL 모드. DbErrorLogPrivacyTest는 Testcontainers), FCM은 @Profile("!test") 제외
+# - Kafka는 @EmbeddedKafka(in-JVM), SSA DB는 H2, GeekChat DB는 H2(PostgreSQL 모드. 일부는 Testcontainers), FCM은 @Profile("!test") 제외
 # - Redisson/Redis는 SSA 컨텍스트 기동에 필요하므로 redis 서비스 컨테이너로 제공 (GeekChat은 Redis 미사용)
 # - playground / ngrinder 모듈은 부하 테스트 전용이므로 buildAll·CI 대상에서 제외
 name: CI

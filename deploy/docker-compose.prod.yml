@@ -79,7 +79,7 @@ services:
       DB_PASSWORD: ${GEEKCHAT_DB_PASSWORD}
       DB_SSLMODE: require
       DB_SCHEMA: ${GEEKCHAT_DB_SCHEMA:-geekchat}
-      # 첫 배포만 update로 스키마 생성 후 validate로 되돌릴 것
+      # 스키마는 geekchat의 Flyway가 만들고 바꾼다. 새 환경에서도 validate로 둔다
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${GEEKCHAT_DDL_AUTO:-validate}
       JWT_SECRET: ${GEEKCHAT_JWT_SECRET}
       FRONTEND_URL: ${GEEKCHAT_FRONTEND_URL:-http://localhost:3000}
