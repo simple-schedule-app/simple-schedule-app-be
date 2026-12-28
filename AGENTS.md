@@ -25,7 +25,7 @@
 docker compose up -d    # 로컬 인프라 (MySQL 3306/3307, Redis 6379, Kafka 9092). 앱 기본 DB는 3306의 `ssa` 스키마
 ```
 
-- 테스트는 **H2 + @EmbeddedKafka** 기반. 예외: `ScheduleOverlapQuery*Test`(MySQL 8.0, PostgreSQL 16), `app`의 PostgreSQL 테스트, geekchat의 `DbErrorLogPrivacyTest`는 Testcontainers를 쓰므로 **Docker가 필요**하다(없으면 스킵이 아니라 실패).
+- 테스트는 **H2 + @EmbeddedKafka** 기반. 예외: `ScheduleOverlapQuery*Test`(MySQL 8.0, PostgreSQL 16), `app`의 PostgreSQL 테스트, geekchat의 PostgreSQL 테스트(`Flyway*Test` 등)는 Testcontainers를 쓰므로 **Docker가 필요**하다(없으면 스킵이 아니라 실패).
 - SSA 컨텍스트 기동에 Redis가 필요하다(CI는 redis 서비스 컨테이너, `TEST_REDIS_HOST`/`TEST_REDIS_PORT`).
 - 운영 DB는 PostgreSQL(`application-prod.yml`), 로컬 기본은 MySQL이다. 네이티브 SQL은 H2만으로 검증하지 않는다.
 - 테스트 픽스처는 `common`의 testFixtures + Fixture Monkey 사용.

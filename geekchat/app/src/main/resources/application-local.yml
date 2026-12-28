@@ -12,6 +12,8 @@ spring:
     username: ${DB_USERNAME:geekchat}
     password: ${DB_PASSWORD:geekchat}
     driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: false # the entities make the local schema (ddl-auto below)
   jpa:
     hibernate:
       ddl-auto: update

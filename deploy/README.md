@@ -217,7 +217,12 @@ sudo chmod 700 /opt/ssa/secrets
    - `SSA_DB_URL` / `SSA_DB_USER` / `SSA_DB_PASSWORD` (세션 풀러 호스트 + `currentSchema=ssa`)
    - `GEEKCHAT_FRONTEND_ORIGIN_PATTERNS` (CORS/WS 다중 origin — 없으면 채팅이 403)
    - `CORS_ALLOWED_ORIGINS` (운영 프론트 도메인)
-4. `.env.example`과 실제 `.env`의 키 목록을 대조해 누락이 없는지 확인한다.
+4. `.env.example`과 실제 `.env`의 키 목록을 대조해 누락이 없는지 확인한다. geekchat은 `GEEKCHAT_DB_SCHEMA=geekchat`, `GEEKCHAT_DB_PORT=5432`(세션 풀러), `GEEKCHAT_DDL_AUTO=validate`여야 한다. 스키마 이름이 틀리면 geekchat이 기동을 거부한다.
+5. **geekchat 자체 Flyway의 첫 배포 전에 한 번** (SQL Editor, 읽기만). 첫 조회는 0행, 둘째는 `GEEKCHAT_DB_USERNAME`의 역할이어야 한다. 0행이 아니면 V2가 실패해 geekchat이 뜨지 못한다. 배포하는 동안 `geekchat.users`를 고치는 트랜잭션을 열어 두지 않는다(V2가 그만큼 기다린다).
+   ```sql
+   SELECT account_id, count(*) FROM geekchat.users WHERE account_id IS NOT NULL GROUP BY account_id HAVING count(*) > 1;
+   SELECT tableowner FROM pg_tables WHERE schemaname = 'geekchat' AND tablename = 'users';
+   ```
 
 ### 병합 후 검증
 
@@ -227,9 +232,16 @@ sudo chmod 700 /opt/ssa/secrets
 docker ps --filter name=ssa-
 
 # 2) Flyway가 실제로 돌았는지: 새 마이그레이션이 있는 릴리스의 최대 미검증 지점
-docker logs ssa-app 2>&1 | grep -i flyway
+docker logs ssa-app 2>&1 | grep -iE 'flyway|DbMigrate|DbBaseline'
 #    Supabase SQL Editor: SELECT version, success FROM ssa.flyway_schema_history ORDER BY installed_rank;
 #    기대: V1(baseline)부터 V5까지 전부 success(V5까지는 2026-10-02 배포에서 들어갔다). 새 V가 있으면 그것까지
+docker logs ssa-geekchat 2>&1 | grep -iE 'flyway|DbMigrate|DbBaseline'
+#    SELECT version, type, success FROM geekchat.flyway_schema_history ORDER BY installed_rank;
+#    기대: 1 BASELINE, 2 SQL, 모두 success. geekchat 자체 Flyway가 들어간 첫 배포에서 V1은 기록만 되고 V2(users.account_id UNIQUE)가 적용된다.
+#    1이 SQL이거나 이 테이블이 없으면 운영의 geekchat 스키마가 아닌 곳에 붙은 것이다. GEEKCHAT_DB_* 를 확인한다
+#    V2의 `column "account_id" ... already exists, skipping` 경고는 정상이다(SSA V5가 이미 더했다)
+#    V2가 실패하면 geekchat이 재시작을 반복한다. geekchat만 이전 이미지로 되돌리고 nginx를 다시 띄운다(SSA까지 되돌리지 않는다)
+#      IMAGE_TAG=<이전 성공 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d --no-deps geekchat && docker restart ssa-nginx
 
 # 3) 인증 게이트 (ADR-0005) — 무토큰은 401이어야 한다
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/lectures/search?keyword=test   # 401 기대

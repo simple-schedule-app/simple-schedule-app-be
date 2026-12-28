@@ -1,6 +1,6 @@
 # 계정 전체 병합 계획: GeekChat 계정을 SSA 통합 계정(account)으로
 
-- 상태: **계획만**(구현 없음, 마이그레이션 없음). 2026-12-06 작성
+- 상태: **S1 구현(2026-12-28), S2부터 계획**. 2026-12-06 작성. 1절의 "지금 상태"는 작성 시점의 것이다
 - 근거 결정: 오너 결정 2026-12-05. GeekChat 계정을 SSA 통합 회원 계정으로 전체 병합하고, 공개 출시 전에 develop에서 진행한다. 범위는 계정과 토큰만이고, SSA가 유일한 토큰 발급자, geekchat은 별도 컨테이너로 남아 SSA 토큰을 검증만 한다. GeekChat 자체 가입, 로그인, refresh, OAuth(Google, Naver)는 닫는다
 - 관련: [ADR-0006](../adr/0006-identity-unification.md)(이 계획이 결정 7을 대체하고 결정 4, 9를 다시 연다), [ADR-0005](../adr/0005-auth-hardening.md), ADR-0003 Stage 4
 
@@ -40,7 +40,7 @@
 | 사용자 식별 | principal = JWT `sub` 문자열 = `users.id` | `JwtAuthenticationFilter.kt:26-27` |
 | AI 게이트 | `hasRole('ADMIN')`, 역할은 토큰의 `role`에서 온다 | `AiController.kt:23`, `JwtAuthenticationFilter.kt:26` |
 | SSA 토큰 수용 | 없음(코드, 설정 모두 0건) | geekchat 전체 grep, 양성 대조로 검색기 동작 확인 |
-| 스키마 관리 | 운영 `ddl-auto: validate`, 자체 Flyway 없음. DDL 정본이 저장소에 없다 | `geekchat/app/src/main/resources/application.yml:34` |
+| 스키마 관리 | 운영 `ddl-auto: validate`, 자체 Flyway 없음. DDL 정본이 저장소에 없다(S1에서 해소) | `geekchat/app/src/main/resources/application.yml:34` |
 | 키 환경변수 | `GEEKCHAT_JWT_SECRET` → `JWT_SECRET`, SSA와 다른 값 | `deploy/.env.example:29-30`, `docker-compose.prod.yml:84` |
 
 ### 1.3 데이터
@@ -201,7 +201,8 @@ GROUP BY c.kind, c.status ORDER BY 1, 2;
 | Stage 4 | 흡수 때 그대로 | 흡수 때 이력 두 개를 합쳐야 한다 |
 
 - **추천 (B)**. 오케스트레이터 검증 공백(geekchat 스키마 정본 없음)을 닫고, 배포 순서 문제를 없앤다. 이번 병합의 geekchat 쪽 변경(UNIQUE, NOT NULL)은 엔티티 컬럼 추가 없이도 되므로 (A)로도 진행은 가능하다. 그래서 (B) 도입은 병합의 선행 조건이 아니라 병합 첫 단계에 같이 넣는 것을 권한다.
-- **(B)의 기준선 얻는 법**: V1에는 인덱스, 기본값, FK까지 든 전체 DDL이 필요하다. 아래 구조 조회로는 모자란다. SSA P0(ADR-0006 결정 6)와 같은 방식으로, 오너가 자기 자격 증명으로 구조만 덤프해 파일 경로로 넘긴다. 비밀번호는 명령줄에 쓰지 않고 프롬프트로 넣으며, 덤프 파일에는 데이터가 없다.
+- **(구현, 2026-12-28)** 덤프 없이 만들었다. 2026-12-25에 읽은 아래 구조 조회 4개의 결과(컬럼 62, 제약 26, 인덱스 18, 시퀀스 0)가 이름과 정의를 모두 담고 있었고, 그것으로 만든 V1을 빈 PostgreSQL 16에 실행해 같은 조회를 돌리니 네 결과가 모두 같았다. 조회가 보지 않는 것(트리거, 뷰, RLS, 권한, 주석)은 기준선에 없다. 운영에서 V1은 실행되지 않으므로 영향은 새 환경뿐이다. 아래 덤프 절차는 기록으로 남긴다.
+- **(B)의 기준선 얻는 법**(당시 판단, 위 "구현"이 대신한다): V1에는 인덱스, 기본값, FK까지 든 전체 DDL이 필요하다. 아래 구조 조회로는 모자란다. SSA P0(ADR-0006 결정 6)와 같은 방식으로, 오너가 자기 자격 증명으로 구조만 덤프해 파일 경로로 넘긴다. 비밀번호는 명령줄에 쓰지 않고 프롬프트로 넣으며, 덤프 파일에는 데이터가 없다.
 
   ```bash
   pg_dump --schema-only --no-owner --no-privileges -n geekchat \
@@ -242,7 +243,7 @@ ORDER BY 1;
 
 - **판정 기준**: Hibernate `validate`는 테이블과 컬럼이 있는지, 타입이 맞는지(시퀀스를 쓰면 시퀀스도)만 본다. nullable은 보지 않는다. 그래서 엔티티가 요구하는 테이블, 컬럼이 없거나 타입이 다르면 기동 실패 후보다. nullable 차이는 기동 실패가 아니라 런타임 위험이다(DB는 NOT NULL인데 엔티티가 null을 쓰면 INSERT가 실패한다). 따로 적는다. 운영에만 있는 컬럼은 `validate`를 막지 않으므로 기록만 한다.
 - **(B)의 설정 필수 사항**: [deploy/README.md](../../deploy/README.md) §5가 적은 위험(Flyway에 `schemas`가 없으면 Supabase 풀러의 `search_path`에 기대어, 성공을 보고하면서 아무것도 하지 않을 수 있다)을 geekchat도 그대로 물려받는다. geekchat도 `currentSchema=${DB_SCHEMA:geekchat}`에 기대기 때문이다(`geekchat/app/src/main/resources/application.yml:19`). 그래서 `spring.flyway.schemas`와 `default-schema`를 `geekchat`으로 명시하고, 이력 테이블도 `geekchat` 스키마에 둔다. 테스트 프로파일(H2 `create-drop`)에서는 SSA처럼 Flyway를 끈다.
-- **틀리면**: (B)의 기준선이 운영과 다르면 첫 기동에서 Flyway나 `validate`가 실패한다. 되돌리기는 `spring.flyway.enabled=false`와 이전 이미지다. 운영에서 기준선은 BASELINE으로만 기록되고 실행되지 않는다.
+- **틀리면**: (B)의 기준선이 운영과 다르면 첫 기동에서 Flyway나 `validate`가 실패한다. 되돌리기는 이전 이미지다(Flyway가 없다). 운영에서 기준선은 BASELINE으로만 기록되고 실행되지 않는다.
 
 ### M11. 닫을 geekchat 경로와 남길 것
 
@@ -311,7 +312,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | 단계 | 내용 | 검증 | 롤백 |
 |---|---|---|---|
 | S0 | 오너: §7 결정, M9 건수 SQL, 전환기 0 조건 확인 | 결과 표 | 없음 |
-| S1 | geekchat Flyway 도입(M10(B), 기준선은 운영 덤프로), `users.account_id` UNIQUE 인덱스(M8-1) | 기준선 비교, Postgres 컨테이너 마이그레이션 테스트 | Flyway 끄고 이전 이미지. 인덱스는 `DROP INDEX` |
+| S1 | (2026-12-28 구현) geekchat Flyway 도입(M10(B), 기준선은 운영 구조 조회로), `users.account_id` UNIQUE 인덱스(M8-1) | 기준선 비교, Postgres 컨테이너 마이그레이션 테스트 | 이전 이미지(Flyway가 없어 제약이 있어도 뜬다). 제약은 `DROP CONSTRAINT`(V2 머리말) |
 | S2 | 오너 런북: 브리지 후보 연결, GeekChat 전용 계정 처리(M9). 이어서 멱등 백필 마이그레이션(M8-3) | 미연결 0건(연결 후보를 남겼다면 그 수만큼) | 런북에 되돌리기 SQL을 함께 둔다(CONFIRMED → PENDING, `account_id` NULL) |
 | S3 | SSA: 새 키와 클레임으로 발급, 옛 HS512 토큰도 24시간 동안 검증. geekchat: SSA 토큰 검증(M2, M3), JIT(M6), DB 역할(M7), WS 만료 종료(M5), 옛 GeekChat 토큰도 계속 수용. nginx 로그(M5(a)) | §5 테스트. 배포 스모크는 `/chat/health`만 보므로 SSA 토큰으로 채팅 API와 WS를 한 번씩 부르는 손검증을 더한다 | 이전 이미지. 새 키로 발급된 토큰은 무효가 되므로 재로그인 |
 | S4 | Web, Android가 SSA 토큰으로 전환 | 두 앱의 채팅 스모크(방 목록, 메시지 송수신, WS 재연결) | 각 앱 이전 빌드. S3가 옛 토큰을 계속 받으므로 안전 |
@@ -384,7 +385,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 
 ## 9. Restore 뒤 오너가 한 번에 할 일
 
-Supabase를 Restore한 뒤 한 자리에서 차례로 한다. 1~3은 읽기와 덤프만이고 4는 데이터를 바꾼다. 결과는 파일 경로로 BE에 넘긴다(자격 증명은 오너만 쥔다). 4를 S1보다 먼저 해도 되고, S1의 UNIQUE 인덱스가 4-2의 결과를 다시 검사한다.
+Supabase를 Restore한 뒤 한 자리에서 차례로 한다. 1과 2는 읽기만이고(3은 필요 없어졌다) 4는 데이터를 바꾼다. 결과는 파일 경로로 BE에 넘긴다(자격 증명은 오너만 쥔다). 4를 S1보다 먼저 해도 되고, S1의 UNIQUE 인덱스가 4-2의 결과를 다시 검사한다.
 
 4의 SQL은 SQL Editor에서 블록째 실행해도 되도록 스스로 건수를 검사하고, 다르면 오류를 내 아무것도 바꾸지 않는다. 로컬 Postgres 16에 V4의 `account` DDL과 geekchat 테이블 모양을 올린 픽스처에서 확인했다.
 
@@ -398,7 +399,7 @@ Supabase를 Restore한 뒤 한 자리에서 차례로 한다. 1~3은 읽기와 �
 
 1. **건수**: M9의 건수 SQL. 결과 표를 그대로 넘긴다.
 2. **geekchat 운영 구조**: M10의 구조 조회 SQL 4개(컬럼, 제약, 인덱스, 시퀀스).
-3. **S1 기준선 덤프**: M10의 `pg_dump --schema-only` 명령. 파일 경로를 넘긴다.
+3. ~~S1 기준선 덤프~~: 필요 없어졌다(2026-12-28, M10의 "구현").
 4. **S2 런북**(1의 결과를 보고 진행):
    - 4-1. 브리지 후보 보기. 사용자 이름과 id는 SQL Editor 화면에서만 보고 저장소나 채팅에 적지 않는다.
 
@@ -492,5 +493,5 @@ WHERE n.nspname = 'retire_backup' AND r.rolname IN ('anon', 'authenticated', 'se
 ```
 
    - 4-5. `retire_backup`은 익명화 전 원본(이메일, 비밀번호 해시 포함)을 보관하므로 사실상 보존 기간이다. 보관 기한은 M13의 보존 기간 결정을 따른다. 정해지기 전에는 S5가 운영에서 확인된 뒤 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
-5. 이어서 BE가 할 일: 2와 3으로 S1(geekchat Flyway 기준선, `users.account_id` UNIQUE)을 만들고, M8-3의 백필 마이그레이션으로 4-3 뒤 미연결로 남은 은퇴 행에 WITHDRAWN account를 만든다.
+5. 이어서 BE가 할 일: S1은 2의 결과로 만들었다(2026-12-28). M8-3의 백필 마이그레이션으로 4-3 뒤 미연결로 남은 은퇴 행에 WITHDRAWN account를 만든다.
 6. **FCM V6 사전 확인**(별건, 같은 자리에서): develop에 V6(`fcm_token` 중복 정리와 UNIQUE)가 들어가 있어 다음 develop → main 배포 때 자동으로 돈다. 그 배포 전에 `docs/plans/fcm-token-registration.md` 3절의 조회 3개로 지울 행 수를 보고, `CREATE TABLE ssa.fcm_token_backup_v6 AS SELECT * FROM ssa.fcm_token;`으로 백업한다(SQL Editor는 앱의 `currentSchema=ssa`를 모르므로 스키마를 붙인다). 되돌리기 순서는 V6 파일 머리말에 있다.

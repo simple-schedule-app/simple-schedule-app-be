@@ -140,12 +140,14 @@ docker compose down
 
 | 프로필 | DB | ddl-auto | 용도 |
 |---|---|---|---|
-| (default) | PostgreSQL (Supabase, `currentSchema=geekchat`, SSL require) | **validate** | 프로덕션. 스키마는 사람이 관리 |
+| (default) | PostgreSQL (Supabase, `currentSchema=geekchat`, SSL require) | **validate** | 프로덕션. 스키마는 Flyway가 바꾼다 |
 | `local` | PostgreSQL 16 (`docker-compose.dev.yml`, host 5433) | **update** | 로컬 실행. 자기완결(datasource 포함) + show-sql |
 | `dev` | (지정 안 함) | (지정 안 함) | show-sql만. 통합 테스트(`test`,`dev`)와 공유 |
 | `test` | H2 in-memory (MODE=PostgreSQL) | **create-drop** | JVM 테스트. 빠른 부팅 |
 
-실제 PostgreSQL에 붙는 테스트는 `DbErrorLogPrivacyTest` 하나다(운영의 접속 설정을 그대로 쓴다). 방언 검증 테스트는 아직 없다. 필요하면 SSA의 `ScheduleOverlapQuery*Test` 패턴을 참고한다.
+**스키마 변경은 마이그레이션으로만 한다.** 엔티티를 바꾸면 `app/src/main/resources/db/migration`에 다음 번호 파일을 더한다. 빠뜨리면 `FlywayNewDatabaseTest`가 실패한다(엔티티가 만들 스키마와 마이그레이션이 만든 스키마를 비교한다). 여기에는 `geekchat` 스키마의 DDL만 둔다. `ssa` 스키마에 행을 만드는 백필은 SSA Flyway가 맡고, 스키마를 넘는 FK는 두지 않는다. Flyway는 `local`과 `test`에서 꺼져 있다.
+
+실제 PostgreSQL에 붙는 테스트(`Flyway*Test`, `DbErrorLogPrivacyTest`)는 운영의 접속 설정을 그대로 쓴다. `UsersAccountIdUniqueMigrationTest`는 V2만 Flyway API로 따로 본다. 방언 검증 테스트는 아직 없다. 필요하면 SSA의 `ScheduleOverlapQuery*Test` 패턴을 참고한다.
 
 ## 9. 주요 환경 변수
 
@@ -185,7 +187,7 @@ docker compose down
 - [ ] 새 ChatError는 `ChatErrorMapping.toResponseEntity()` 매핑 (sealed when으로 컴파일러가 강제)
 - [ ] 새 엔드포인트는 `docs/API.md`에 추가
 - [ ] 새 WS 이벤트는 `docs/WEBSOCKET.md`에 추가
-- [ ] 도메인 변경 시 `docs/DATABASE.md` 동기화
+- [ ] 엔티티 변경 시 `db/migration`의 다음 번호 파일, 도메인 변경 시 `docs/DATABASE.md` 동기화
 
 ---
 
@@ -270,7 +272,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 |---|---|
 | 새 REST 엔드포인트 | `docs/API.md` |
 | 새 WebSocket 이벤트 | `docs/WEBSOCKET.md` |
-| 새 도메인 모델/필드 | `docs/DATABASE.md` + 1부 5절 도메인 용어집 |
+| 새 도메인 모델/필드 | `db/migration`의 다음 번호 파일 + `docs/DATABASE.md` + 1부 5절 도메인 용어집 |
 | 헥사고날 레이어 규칙 변경 | `docs/ARCHITECTURE.md` + 1부 4절 |
 | 배포 절차 변경 | `docs/DEPLOYMENT.md` |
 | 환경 변수 추가 | 1부 9절 + `.env.docker.example` |

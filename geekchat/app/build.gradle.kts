@@ -34,6 +34,10 @@ dependencies {
 
     runtimeOnly("org.postgresql:postgresql")
 
+    // Boot 4 keeps FlywayAutoConfiguration in its own module: with flyway-core alone, nothing would run.
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql")
+
     // Real PostgreSQL for what H2 does not show (error texts, rejected characters). Needs Docker; versions from Boot.
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")

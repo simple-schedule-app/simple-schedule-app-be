@@ -1,11 +1,13 @@
 # Database Schema — MySQL 8.0
 
+> 스키마의 정본은 이 문서가 아니라 Flyway 마이그레이션(`app/src/main/resources/db/migration`)이다. 아래 DDL은 MySQL 시절의 설명이며 타입과 이름이 다르다.
+
 ## 1. 개요
 
 - **DBMS**: MySQL 8.0 (utf8mb4 / utf8mb4_unicode_ci)
 - **이모지 지원**: utf8mb4 (4-byte UTF-8) — `🦊`, `😀` 등 정상 저장
 - **타임존**: 모든 timestamp는 UTC (앱이 `Instant`로 다룸)
-- **스키마 관리**: production은 `ddl-auto: validate` (사람이 관리), dev/bootstrap은 `update`
+- **스키마 관리**: production은 Flyway가 바꾸고 `ddl-auto: validate`로 확인만 한다. local은 `update`
 - **소프트 삭제**: 메시지/방은 `deleted_at` 컬럼 + Hibernate `@SQLRestriction`. **유저는 `status` enum** (`@ManyToOne` 조인 호환성 때문)
 
 ## 2. 테이블 목록
@@ -204,11 +206,7 @@ mysql -u root -p geekchat < v1-dump-converted.sql
 
 ## 8. 첫 부팅 (스키마 생성)
 
-새 호스트에 처음 배포할 때:
-1. `application.yml` default 프로필을 임시로 `ddl-auto: update`로 변경 (또는 환경변수 `SPRING_JPA_HIBERNATE_DDL_AUTO=update`)
-2. `docker compose up` → Hibernate가 7개 테이블 자동 생성
-3. 부팅 성공 확인 후 `validate`로 복귀
-4. (옵션) `mysqldump --no-data geekchat > schema.sql`로 스키마 백업
+스키마만 먼저 만든다(`CREATE SCHEMA geekchat;`). 없으면 앱이 기동을 거부한다. 이름이 틀렸을 때 빈 DB로 뜨는 것을 막으려는 것이다. 빈 스키마면 Flyway가 V1부터 차례로 적용해 7개 테이블을 만들고, 테이블이 이미 있는데 이력이 없으면 V1을 기준선으로 기록만 하고 V2부터 적용한다. `ddl-auto`는 `validate`로 둔다.
 
 ## 9. 자주 쓰는 쿼리
 
