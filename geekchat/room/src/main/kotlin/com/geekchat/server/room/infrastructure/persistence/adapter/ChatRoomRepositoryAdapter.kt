@@ -30,6 +30,10 @@ class ChatRoomRepositoryAdapter(
     override fun save(chatRoom: ChatRoom): ChatRoom =
         jpaRepository.save(ChatRoomJpaEntity.fromDomain(chatRoom)).toDomain()
 
+    @Transactional
+    override fun recordMessageAt(roomId: String, at: Instant): Boolean =
+        jpaRepository.recordMessageAt(roomId, at, Instant.now()) > 0
+
     override fun countMembers(roomId: String): Int =
         jpaRepository.countMembers(roomId)
 

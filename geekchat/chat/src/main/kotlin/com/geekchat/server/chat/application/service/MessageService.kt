@@ -14,6 +14,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.interceptor.TransactionAspectSupport
 import java.time.Instant
 import java.util.UUID
 
@@ -92,9 +93,12 @@ class MessageService(
             return retryOf(existing, roomId, senderId, clientMessageId)
         }
 
-        // Update room's lastMessageAt
-        chatRoomRepository.findById(roomId)?.let { room ->
-            chatRoomRepository.save(room.withLastMessageAt(saved.createdAt))
+        if (!chatRoomRepository.recordMessageAt(roomId, saved.createdAt)) {
+            // The room expired after the membership check. Undo the message, which nothing would clean up any more, and
+            // answer as if it had come a moment later.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()
+            log.info("message_refused_room_expired roomId={} senderId={} clientMessageId={}", roomId, senderId, clientMessageId)
+            return Either.Left(ChatError.NotRoomMember(senderId, roomId))
         }
 
         // Whoever writes in a room has read it. The same instant as lastMessageAt, or the sender's own message would

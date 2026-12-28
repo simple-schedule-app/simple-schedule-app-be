@@ -6,9 +6,7 @@ import com.geekchat.server.chat.domain.event.MessageRead
 import com.geekchat.server.chat.domain.event.MessageSent
 import com.geekchat.server.chat.domain.model.Message
 import com.geekchat.server.chat.domain.repository.MessageRepository
-import com.geekchat.server.room.domain.model.ChatRoom
 import com.geekchat.server.room.domain.model.ChatRoomMember
-import com.geekchat.server.room.domain.model.ChatRoomType
 import com.geekchat.server.room.domain.repository.ChatRoomMemberRepository
 import com.geekchat.server.room.domain.repository.ChatRoomRepository
 import io.mockk.every
@@ -28,7 +26,7 @@ class MessageServiceReadPositionTest {
 
     private val storedAt = Instant.parse("2030-01-01T00:00:00.123456789Z")
     private val events = mutableListOf<Any>()
-    private val savedRoom = slot<ChatRoom>()
+    private val roomMessageAt = slot<Instant>()
 
     private val messages = mockk<MessageRepository> {
         every { findByClientMessageId(any()) } returns null
@@ -37,8 +35,7 @@ class MessageServiceReadPositionTest {
         justRun { hardDeleteByIds(any()) }
     }
     private val rooms = mockk<ChatRoomRepository> {
-        every { findById("room") } returns ChatRoom(id = "room", type = ChatRoomType.DIRECT)
-        every { save(capture(savedRoom)) } answers { firstArg() }
+        every { recordMessageAt("room", capture(roomMessageAt)) } returns true
     }
     private val members = mockk<ChatRoomMemberRepository> {
         every { existsByUserIdAndChatRoomId("me", "room") } returns true
@@ -60,7 +57,7 @@ class MessageServiceReadPositionTest {
         assertTrue(service.sendMessage("room", "me", "hi", "cid").isRight)
 
         verify(exactly = 1) { members.advanceLastReadAt("me", "room", storedAt) }
-        assertEquals(storedAt, savedRoom.captured.lastMessageAt)
+        assertEquals(storedAt, roomMessageAt.captured)
     }
 
     @Test

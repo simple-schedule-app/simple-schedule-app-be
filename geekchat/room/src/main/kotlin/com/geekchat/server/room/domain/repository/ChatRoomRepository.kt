@@ -9,6 +9,18 @@ interface ChatRoomRepository {
     fun findDirectRoomBetween(userId1: String, userId2: String): ChatRoom?
     fun findAllByUserId(userId: String): List<ChatRoom>
     fun save(chatRoom: ChatRoom): ChatRoom
+
+    /**
+     * Records that a message was stored in the room at [at]. The room's lastMessageAt moves to it unless it is later
+     * already: of messages sent at the same time, the latest stays.
+     *
+     * Returns whether the room is still there, also when its time did not move. If it is not (it expired), the caller
+     * must not keep the message: nothing cleans up an expired room again.
+     *
+     * Locks the room until the transaction ends. A room this transaction loaded before keeps its old time.
+     */
+    fun recordMessageAt(roomId: String, at: Instant): Boolean
+
     fun countMembers(roomId: String): Int
     fun findExpiredRooms(now: Instant): List<ChatRoom>
     fun findExpiringRoomsSoon(now: Instant, threshold: Instant): List<ChatRoom>

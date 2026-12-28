@@ -239,45 +239,51 @@ class ReadPositionIntegrationTest {
         assertNotNull(member(roomId).lastReadAt)
     }
 
-    /**
-     * Both write the room's row and then its members' rows. In the opposite order one of them would hold what the
-     * other waits for, and PostgreSQL would end it with a deadlock error. Whichever comes second shows its own order:
-     * it already holds what it locked before the room when the first one gets the room and goes on to the members.
-     */
-    @Test
-    fun `sending to a room that is just expiring does not deadlock`() = assertNoDeadlock(expiryFirst = true)
+    // Sending and expiry both write the room's row and then its members' rows. In the opposite order one of them would
+    // hold what the other waits for, and PostgreSQL would end it with a deadlock error. Each test below holds one side
+    // between its two writes, so the other side shows its order.
 
     @Test
-    fun `a room expiring just as someone sends to it does not deadlock`() = assertNoDeadlock(expiryFirst = false)
-
-    private fun assertNoDeadlock(expiryFirst: Boolean) {
+    fun `sending to a room that is just expiring does not deadlock`() {
         val roomId = room(expiresAt = Instant.now().minus(1, ChronoUnit.HOURS))
-        val expire = { expiration.processExpiringRooms() }
-        val send = { assertTrue(messageService.sendMessage(roomId, me, "hi", UUID.randomUUID().toString()).isRight) }
 
-        val both = postgres.createConnection("").use { blocker ->
-            blocker.autoCommit = false
-            blocker.createStatement().use { it.execute("SELECT 1 FROM geekchat.chat_room WHERE id = '$roomId' FOR NO KEY UPDATE") }
+        val sending = transaction.execute {
+            expiration.processExpiringRooms() // the room is written, the members only at the commit
+            CompletableFuture.supplyAsync { messageService.sendMessage(roomId, me, "hi", UUID.randomUUID().toString()) }
+                .also { awaitWaitingForLock() }
+        }!!
 
-            (if (expiryFirst) listOf(expire, send) else listOf(send, expire)).mapIndexed { index, work ->
-                CompletableFuture.runAsync { work() }.also { awaitWaitingForLock(index + 1) }
-            }.also { blocker.rollback() }
-        }
-
-        both.forEach { it.get(30, TimeUnit.SECONDS) }
+        assertTrue(sending.get(30, TimeUnit.SECONDS).isLeft, "the room expired first")
         assertEquals(emptyList<ChatRoomMember>(), members.findAllByChatRoomId(roomId))
     }
 
-    /** Waits until [count] sessions of the app are stopped at a row lock. */
-    private fun awaitWaitingForLock(count: Int) {
+    @Test
+    fun `a room expiring just as someone sends to it does not deadlock`() {
+        val roomId = room(expiresAt = Instant.now().minus(1, ChronoUnit.HOURS))
+
+        // What sendMessage writes, in its order.
+        val expiring = transaction.execute {
+            assertTrue(rooms.recordMessageAt(roomId, Instant.now()))
+            CompletableFuture.runAsync { expiration.processExpiringRooms() }.also {
+                awaitWaitingForLock()
+                assertTrue(members.advanceLastReadAt(me, roomId, Instant.now()))
+            }
+        }!!
+
+        expiring.get(30, TimeUnit.SECONDS)
+        assertEquals(emptyList<ChatRoomMember>(), members.findAllByChatRoomId(roomId))
+    }
+
+    /** Waits until a session of the app is stopped at a row lock. */
+    private fun awaitWaitingForLock() {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
         postgres.createConnection("").use { connection ->
             while (true) {
                 val waiting = connection.createStatement().use { statement ->
                     statement.executeQuery("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'").apply { next() }.getInt(1)
                 }
-                if (waiting >= count) return
-                check(System.nanoTime() < deadline) { "$waiting session(s) waiting for a lock, expected $count" }
+                if (waiting > 0) return
+                check(System.nanoTime() < deadline) { "no session is waiting for a lock" }
                 Thread.sleep(20)
             }
         }

@@ -52,6 +52,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 응답:
 - 성공 시 `message_ack` (발신자에게만)
 - 실패 시 `error`. 요청에 `clientMessageId`가 있었으면 오류에도 같은 값이 실린다(4.9 참고)
+- 전송을 처리하는 사이에 방이 먼저 만료됐으면 저장하지 않고 `error`(`SEND_FAILED`, "Not a member of this chat room")로 답한다. 만료된 뒤에 보낸 것과 같은 답이다
 - 모든 멤버에게 `new_message` 브로드캐스트 (트랜잭션 커밋 후 비동기)
 - 보낸 사람은 그 방을 이 메시지까지 읽은 것이 된다. 읽은 위치(`lastReadAt`)가 메시지의 `createdAt`으로 앞으로만 움직이고, 이때는 `read_update`를 보내지 않는다. 클라이언트는 `senderId`가 자신인 `new_message`를 받으면 그 방을 `createdAt`까지 읽은 것으로 다룬다. 같은 `clientMessageId`로 다시 보낸 요청은 읽은 위치를 움직이지 않는다
 

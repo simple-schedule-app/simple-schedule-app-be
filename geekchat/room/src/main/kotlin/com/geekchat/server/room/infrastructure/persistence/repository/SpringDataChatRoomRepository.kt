@@ -40,4 +40,16 @@ interface SpringDataChatRoomRepository : JpaRepository<ChatRoomJpaEntity, String
     @Modifying
     @Query("UPDATE ChatRoomJpaEntity cr SET cr.deletedAt = :now, cr.updatedAt = :now WHERE cr.id = :roomId AND cr.deletedAt IS NULL")
     fun softDeleteById(roomId: String, now: Instant)
+
+    // Only these columns: writing the whole row would bring back a room that was soft-deleted meanwhile.
+    // Flushed first so that the message's INSERT is not waited for while the room is locked.
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        UPDATE ChatRoomJpaEntity cr
+        SET cr.lastMessageAt = CASE WHEN cr.lastMessageAt > :at THEN cr.lastMessageAt ELSE :at END, cr.updatedAt = :now
+        WHERE cr.id = :roomId AND cr.deletedAt IS NULL
+        """,
+    )
+    fun recordMessageAt(roomId: String, at: Instant, now: Instant): Int
 }
