@@ -33,6 +33,10 @@ spring:
       idle-timeout: 300000
       max-lifetime: 1200000
       leak-detection-threshold: 30000
+      data-source-properties:
+        # By default the driver puts the refused row (message bodies, emails, password hashes) into the exception
+        # message, and that is logged. The error itself and the constraint name stay. (DbErrorLogPrivacyTest)
+        logServerErrorDetail: false
 
   jpa:
     open-in-view: false
