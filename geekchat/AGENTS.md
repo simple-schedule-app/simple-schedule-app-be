@@ -103,13 +103,13 @@ geek-chat-server-v2/
 ## 6. 핵심 컨벤션 (꼭 지킬 것)
 
 1. **서비스는 예외 던지지 않는다.** `Either<ChatError, T>` 반환만. 컨트롤러에서 `fold`로 ResponseEntity 변환. `Left`를 돌려줘도 트랜잭션은 커밋되므로, 이미 쓴 것을 되돌려야 하면 `setRollbackOnly()`를 부른다(`MessageService.sendMessage`).
-2. **도메인 → JPA 매핑**: JPA 엔티티에 `toDomain()` 인스턴스 메서드 + `fromDomain()` companion. 도메인은 JPA를 모른다.
+2. **도메인 → JPA 매핑**: JPA 엔티티에 `toDomain()` 인스턴스 메서드 + `fromDomain()` companion. 도메인은 JPA를 모른다. 예외: `Message`는 `fromDomain()` 없이 `SpringDataMessageRepository.insertUnlessSent`가 컬럼을 직접 적어 저장한다.
 3. **JPA 엔티티는 `class` + `var`**. 도메인 모델은 `data class` + `val`. `with*` 메서드로 불변 업데이트.
 4. **Soft delete**: 메시지/방은 `@SQLRestriction("deleted_at IS NULL")`. **유저는 `status` enum 사용** (조인 깨짐 방지).
 5. **WebSocket 브로드캐스트**: `ApplicationEventPublisher.publishEvent(ChatEvent.X)` → `ChatEventListener` (`@TransactionalEventListener(AFTER_COMMIT)` + `@Async`)에서 처리. 트랜잭션 커밋 전 발송 방지. `RoomMemberJoined`(세션을 방에 등록)는 참여 응답 전에 끝나야 하므로 `@Async`를 붙이지 않는다. 이벤트는 트랜잭션 안에서 발행한다(밖에서 발행하면 조용히 버려진다).
 6. **JWT subject = userId**. JwtAuthenticationFilter가 SecurityContext에 userId(String)를 principal로 세팅. 컨트롤러에서 `@AuthenticationPrincipal userId: String`로 받음.
 7. **`@field:NotBlank`/`@field:Pattern`**으로 request DTO 검증. Bean Validation 사용.
-8. **멱등성**: 메시지 전송은 `clientMessageId` UNIQUE 제약 + 사전 조회 + race-condition catch 3중 방어.
+8. **멱등성**: 메시지 전송은 `clientMessageId` UNIQUE 제약 + 사전 조회 + 저장(`INSERT ... ON CONFLICT DO NOTHING`) 3중 방어. 첫 전송이 끝나기 전에 온 재시도는 저장에서 걸러 첫 메시지를 돌려준다. 저장이 중복 오류로 실패하게 두면 PostgreSQL에서는 트랜잭션 전체가 중단되어 다시 조회할 수 없다.
 9. **테스트 작성 시**: 단위는 MockK, 통합은 `@SpringBootTest @ActiveProfiles("test", "dev")` + H2(MODE=PostgreSQL). H2가 운영과 다르게 답하는 것(오류 문구, 거부하는 글자)은 `DbErrorLogPrivacyTest`처럼 프로필 없이 Testcontainers PostgreSQL에 붙인다.
 10. **로그에 메시지 content 포함 시**: `// TODO: Remove content from log before production` 주석 필수.
 
@@ -183,7 +183,7 @@ docker compose down
 
 작업 종료 전 반드시:
 - [ ] `./gradlew test` 모두 통과
-- [ ] 새 도메인 모델/JPA 필드는 `toDomain`/`fromDomain` 양쪽 매핑
+- [ ] 새 도메인 모델/JPA 필드는 `toDomain`/`fromDomain` 양쪽 매핑. `Message`의 필드는 `toDomain`과 `insertUnlessSent`
 - [ ] 새 ChatError는 `ChatErrorMapping.toResponseEntity()` 매핑 (sealed when으로 컴파일러가 강제)
 - [ ] 새 엔드포인트는 `docs/API.md`에 추가
 - [ ] 새 WS 이벤트는 `docs/WEBSOCKET.md`에 추가

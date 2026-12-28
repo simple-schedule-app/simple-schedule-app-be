@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.context.ApplicationEventPublisher
-import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.DuplicateKeyException
 import java.time.Instant
 
 /** When a member's read position moves, and who is told. ReadPositionIntegrationTest covers what the database does. */
@@ -86,7 +86,7 @@ class MessageServiceReadPositionTest {
     @Test
     fun `a send that lost the race to its own retry does not move the position`() {
         every { messages.findByClientMessageId("cid") } returnsMany listOf(null, stored("m1", sender = "me"))
-        every { messages.save(any()) } throws DataIntegrityViolationException("duplicate client_message_id")
+        every { messages.save(any()) } throws DuplicateKeyException("duplicate client_message_id")
 
         assertTrue(service.sendMessage("room", "me", "hi", "cid").isRight)
         assertPositionUntouched()
