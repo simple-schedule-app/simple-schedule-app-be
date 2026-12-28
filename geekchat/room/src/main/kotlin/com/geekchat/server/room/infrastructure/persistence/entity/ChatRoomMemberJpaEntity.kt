@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.DynamicUpdate
 import java.time.Instant
 import java.util.UUID
 
@@ -18,6 +19,9 @@ import java.util.UUID
     name = "chat_room_member",
     uniqueConstraints = [UniqueConstraint(columnNames = ["user_id", "chat_room_id"])],
 )
+// Saving a changed `muted` must not write back the `last_read_at` it was loaded with: that column moves on its own.
+// Holds only for a member loaded in the same transaction; otherwise the old value counts as a change and is written.
+@DynamicUpdate
 class ChatRoomMemberJpaEntity(
     id: String = UUID.randomUUID().toString(),
 

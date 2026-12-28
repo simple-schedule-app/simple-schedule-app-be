@@ -69,6 +69,10 @@ class ChatRoomMemberRepositoryAdapter(
         ).toDomain()
     }
 
+    @Transactional
+    override fun advanceLastReadAt(userId: String, chatRoomId: String, readAt: Instant): Boolean =
+        jpaRepository.advanceLastReadAt(userId, chatRoomId, readAt, Instant.now()) > 0
+
     override fun existsByUserIdAndChatRoomId(userId: String, chatRoomId: String): Boolean =
         jpaRepository.existsByUserIdAndChatRoomId(userId, chatRoomId)
 

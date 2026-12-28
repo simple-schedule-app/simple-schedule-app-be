@@ -53,6 +53,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 - 성공 시 `message_ack` (발신자에게만)
 - 실패 시 `error`. 요청에 `clientMessageId`가 있었으면 오류에도 같은 값이 실린다(4.9 참고)
 - 모든 멤버에게 `new_message` 브로드캐스트 (트랜잭션 커밋 후 비동기)
+- 보낸 사람은 그 방을 이 메시지까지 읽은 것이 된다. 읽은 위치(`lastReadAt`)가 메시지의 `createdAt`으로 앞으로만 움직이고, 이때는 `read_update`를 보내지 않는다. 클라이언트는 `senderId`가 자신인 `new_message`를 받으면 그 방을 `createdAt`까지 읽은 것으로 다룬다. 같은 `clientMessageId`로 다시 보낸 요청은 읽은 위치를 움직이지 않는다
 
 ### 3.2 typing_start
 ```json
@@ -64,7 +65,8 @@ DB 저장 없음. 보낸 사람이 그 방의 멤버일 때만(멤버십 조회 
 ```json
 { "type": "mark_read", "data": { "roomId": "uuid", "lastReadMessageId": "uuid" } }
 ```
-ChatRoomMember.lastReadAt 갱신 (forward-only). 모든 멤버에게 `read_update` 브로드캐스트.
+`ChatRoomMember.lastReadAt`을 그 메시지의 `createdAt`으로 옮긴다. 앞으로만 움직이고, 여러 요청이 겹쳐도 가장 늦은 시각이 남는다.
+실제로 움직였을 때만 모든 멤버에게 `read_update`를 브로드캐스트한다. 이미 그 뒤까지 읽었으면 보내지 않는다. burn-after-read 삭제는 읽은 위치가 움직였는지와 관계없이 일어난다.
 `lastReadMessageId`가 `roomId`의 메시지일 때만 읽음 표시와 burn-after-read 삭제가 일어난다. 다른 방의 메시지면 아무것도 바뀌지 않는다(응답 없음).
 
 ## 4. Outbound 이벤트 (Server → Client)
@@ -106,7 +108,7 @@ ChatRoomMember.lastReadAt 갱신 (forward-only). 모든 멤버에게 `read_updat
 ```json
 { "type": "read_update", "data": { "roomId": "uuid", "userId": "uuid", "lastReadAt": "..." } }
 ```
-방 모든 멤버에게.
+방 모든 멤버에게. `mark_read`로 읽은 위치가 움직였을 때만 보낸다(3.3). 메시지를 보내서 움직인 것은 보내지 않는다(3.1). 다른 멤버의 읽음을 표시하는 클라이언트는 그 멤버가 보낸 `new_message`도 그 `createdAt`까지 읽은 것으로 다룬다. 끊겨 있던 동안의 내 읽은 위치는 `GET /api/rooms`의 `lastReadAt`으로 받는다.
 
 ### 4.5 room_expiring
 ```json

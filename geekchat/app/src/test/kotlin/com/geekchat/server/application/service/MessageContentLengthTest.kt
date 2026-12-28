@@ -27,6 +27,7 @@ class MessageContentLengthTest {
     private val members = mockk<ChatRoomMemberRepository> {
         every { existsByUserIdAndChatRoomId("member", "room") } returns true
         every { existsByUserIdAndChatRoomId("stranger", "room") } returns false
+        every { advanceLastReadAt(any(), any(), any()) } returns true
     }
     private val events = mockk<ApplicationEventPublisher>(relaxed = true)
     private val service = MessageService(messages, rooms, members, mockk(), events)

@@ -92,7 +92,7 @@ geek-chat-server-v2/
 | **User** | 채팅 사용자. `passwordHash`(로컬) 또는 `UserProvider`(OAuth) 보유. `status: ACTIVE/WITHDRAWN`. | `domain/model/User.kt` |
 | **UserProvider** | OAuth 연동 정보. (provider, providerId) UNIQUE. 한 User에 여러 provider 가능. | `domain/model/UserProvider.kt` |
 | **ChatRoom** | 대화방. `type: DIRECT(1:1, 최대 2명) / GROUP(최대 100명)`. `expiresAt?` 있으면 임시 방. | `domain/model/ChatRoom.kt` |
-| **ChatRoomMember** | (user, room) 멤버십. `lastReadAt`로 읽음 표시 추적. | `domain/model/ChatRoomMember.kt` |
+| **ChatRoomMember** | (user, room) 멤버십. `lastReadAt`로 읽음 표시 추적. 이 값은 `ChatRoomMemberRepository.advanceLastReadAt`(조건부 UPDATE)으로만 옮긴다. | `domain/model/ChatRoomMember.kt` |
 | **Message** | 메시지. `clientMessageId` UUID 멱등성 키. `expiresAt?` 있으면 자동 삭제. | `domain/model/Message.kt` |
 | **InviteLink** | 8자 코드 초대 링크. TTL + 사용 횟수 제한. | `domain/model/InviteLink.kt` |
 | **RefreshToken** | 14일 opaque UUID. rotation 방식 (사용 즉시 삭제 → 재발급). | `domain/model/RefreshToken.kt` |
