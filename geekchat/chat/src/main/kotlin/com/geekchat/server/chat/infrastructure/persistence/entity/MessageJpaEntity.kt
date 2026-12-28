@@ -65,6 +65,7 @@ class MessageJpaEntity(
     deletedAt: Instant? = null,
 ) : SoftDeletableJpaEntity(id, createdAt, updatedAt, deletedAt) {
 
+    // No fromDomain: new messages are stored by SpringDataMessageRepository.insertUnlessSent.
     fun toDomain(): Message = Message(
         id = id,
         chatRoomId = chatRoom.id,
@@ -79,25 +80,4 @@ class MessageJpaEntity(
         updatedAt = updatedAt,
         deletedAt = deletedAt,
     )
-
-    companion object {
-        fun fromDomain(
-            domain: Message,
-            chatRoomEntity: ChatRoomJpaEntity,
-            senderEntity: UserJpaEntity,
-        ): MessageJpaEntity = MessageJpaEntity(
-            id = domain.id,
-            chatRoom = chatRoomEntity,
-            sender = senderEntity,
-            clientMessageId = domain.clientMessageId,
-            content = domain.content,
-            type = domain.type,
-            expiresAt = domain.expiresAt,
-            replyToMessageId = domain.replyToMessageId,
-            burnAfterRead = domain.burnAfterRead,
-            createdAt = domain.createdAt,
-            updatedAt = domain.updatedAt,
-            deletedAt = domain.deletedAt,
-        )
-    }
 }

@@ -56,7 +56,7 @@
 4. MessageService          sendMessage() @Transactional
                            ├─ findByClientMessageId() ← idempotency check
                            ├─ existsByUserIdAndChatRoomId() ← 멤버십
-                           ├─ messageRepository.save(Message)
+                           ├─ messageRepository.save(Message) ← 같은 clientMessageId가 그사이 저장됐으면 그 메시지를 돌려줌
                            ├─ chatRoomRepository.recordMessageAt() ← 방의 lastMessageAt을 앞으로만. 방이 그사이 만료됐으면 저장을 되돌리고 거절
                            ├─ chatRoomMemberRepository.advanceLastReadAt(발신자) ← 방 다음에 멤버 (만료 스케줄러와 같은 락 순서)
                            └─ eventPublisher.publishEvent(ChatEvent.MessageSent)

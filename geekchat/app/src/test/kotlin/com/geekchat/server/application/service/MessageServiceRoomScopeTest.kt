@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.springframework.context.ApplicationEventPublisher
-import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.DuplicateKeyException
 import java.time.Instant
 
 /**
@@ -104,7 +104,7 @@ class MessageServiceRoomScopeTest {
             Message(id = "m-victim", chatRoomId = "r1", senderId = "u2", clientMessageId = "cid-race", content = "victim"),
         )
         every { chatRoomMemberRepository.existsByUserIdAndChatRoomId("u1", "r1") } returns true
-        every { messageRepository.save(any()) } throws DataIntegrityViolationException("duplicate client_message_id")
+        every { messageRepository.save(any()) } throws DuplicateKeyException("duplicate client_message_id")
 
         val result = service.sendMessage("r1", "u1", "hello", "cid-race")
 
@@ -117,7 +117,7 @@ class MessageServiceRoomScopeTest {
         val own = Message(id = "m-own", chatRoomId = "r1", senderId = "u1", clientMessageId = "cid-race", content = "hello")
         every { messageRepository.findByClientMessageId("cid-race") } returnsMany listOf(null, own)
         every { chatRoomMemberRepository.existsByUserIdAndChatRoomId("u1", "r1") } returns true
-        every { messageRepository.save(any()) } throws DataIntegrityViolationException("duplicate client_message_id")
+        every { messageRepository.save(any()) } throws DuplicateKeyException("duplicate client_message_id")
 
         val result = service.sendMessage("r1", "u1", "hello", "cid-race")
 

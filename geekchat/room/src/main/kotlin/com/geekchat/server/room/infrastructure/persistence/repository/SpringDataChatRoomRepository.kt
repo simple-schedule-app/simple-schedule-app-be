@@ -42,8 +42,7 @@ interface SpringDataChatRoomRepository : JpaRepository<ChatRoomJpaEntity, String
     fun softDeleteById(roomId: String, now: Instant)
 
     // Only these columns: writing the whole row would bring back a room that was soft-deleted meanwhile.
-    // Flushed first so that the message's INSERT is not waited for while the room is locked.
-    @Modifying(flushAutomatically = true)
+    @Modifying
     @Query(
         """
         UPDATE ChatRoomJpaEntity cr

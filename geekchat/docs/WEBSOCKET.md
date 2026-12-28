@@ -45,7 +45,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
   }
 }
 ```
-- `clientMessageId`: 클라이언트 생성 UUID (멱등성 키, 전역 UNIQUE 제약). 같은 발신자가 같은 방에 같은 값으로 다시 보내면 저장된 메시지로 `message_ack`가 온다. 다른 발신자나 다른 방의 메시지가 이미 그 값을 쓰고 있으면 `error`(`SEND_FAILED`, "Message not found: {clientMessageId}")가 온다. 이때는 새 UUID로 다시 보낸다
+- `clientMessageId`: 클라이언트 생성 UUID (멱등성 키, 전역 UNIQUE 제약). 같은 발신자가 같은 방에 같은 값으로 다시 보내면 저장된 메시지로 `message_ack`가 온다. 첫 전송이 아직 처리 중이어도 같다(그 전송이 끝난 뒤에 온다). 다른 발신자나 다른 방의 메시지가 이미 그 값을 쓰고 있으면 `error`(`SEND_FAILED`, "Message not found: {clientMessageId}")가 온다. 이때는 새 UUID로 다시 보낸다
 - `content`: 비었거나 공백뿐이면 거절한다. 길이 상한은 4,000(`Message.MAX_CONTENT_LENGTH`)이고, 받은 그대로(앞뒤 공백 포함)의 UTF-16 길이로 센다(JS와 Kotlin의 `.length`. 이모지는 보통 2). 넘으면 저장하지 않고 `error`(`SEND_FAILED`, "Message too long (max 4000)")로 답하며 연결은 그대로다. 클라이언트가 글을 자를 때는 이모지 가운데를 자르지 않아야 한다. 짝을 잃은 서로게이트는 `?`로 바뀌어 전달된다
 - `ttlSeconds`: 0(영구) / 30 / 300 / 3600 / 86400. 메시지가 자동 삭제되는 시간(초)
 

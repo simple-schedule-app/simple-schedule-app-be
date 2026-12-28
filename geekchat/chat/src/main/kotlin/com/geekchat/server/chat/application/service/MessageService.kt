@@ -11,7 +11,7 @@ import com.geekchat.server.common.error.Either
 import com.geekchat.server.chat.domain.model.Message
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
-import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.interceptor.TransactionAspectSupport
@@ -85,11 +85,12 @@ class MessageService(
 
         val saved = try {
             messageRepository.save(message)
-        } catch (_: DataIntegrityViolationException) {
-            // Race condition: another thread inserted the same clientMessageId
-            log.warn("Race condition caught: clientMessageId={}", clientMessageId)
+        } catch (_: DuplicateKeyException) {
+            // The same clientMessageId was being stored when we looked for it above.
+            log.info("client_message_id_race roomId={} senderId={} clientMessageId={}", roomId, senderId, clientMessageId)
+            // Taken but not found: by a message of an expired room. Sending again cannot help; a new id can.
             val existing = messageRepository.findByClientMessageId(clientMessageId)
-                ?: return Either.Left(ChatError.Internal())
+                ?: return Either.Left(ChatError.MessageNotFound(clientMessageId))
             return retryOf(existing, roomId, senderId, clientMessageId)
         }
 
