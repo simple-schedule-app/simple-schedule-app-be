@@ -85,7 +85,7 @@ class HttpProtocolErrorHttpTest {
     void 맞출_수_없는_Accept는_406이다() throws Exception {
         // 406은 컨트롤러가 성공 응답을 돌려준 뒤, 그 응답을 쓸 형식을 고를 때 난다. 그래서 로그인이 성공해야 한다.
         given(memberService.login("jungsehui", "Password1!")).willReturn(new LoginResult(1L, Role.STUDENT));
-        given(tokenService.createToken(1L, Role.STUDENT)).willReturn(new Token("access-token"));
+        given(tokenService.createToken(1L, Role.STUDENT, "jungsehui")).willReturn(new Token("access-token"));
 
         // 로그인 응답을 이미지로는 만들 수 없다(그런 컨버터가 생길 일이 없는 타입을 고른다).
         // 오류 본문은 Accept와 무관하게 계약(JSON)을 지킨다.

@@ -55,7 +55,7 @@ class InternalEndpointRemovedTest extends ApplicationTest {
     @DisplayName("유효한 토큰으로 불러도 경로 없음(404, ISE4)이다")
     @Test
     void 토큰이_있어도_경로가_없다() throws Exception {
-        String accessToken = tokenService.createToken(1L, Role.STUDENT).accessToken();
+        String accessToken = tokenService.createToken(1L, Role.STUDENT, "jungsehui").accessToken();
 
         mockMvc.perform(get(FORMER_INTERNAL_PATH)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))

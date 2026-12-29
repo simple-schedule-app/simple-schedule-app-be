@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 1 | Boot 버전 | **4.1.0으로 통일 (SSA 상향)** | GeekChat이 Boot4 전용 기능(Modulith 2.1, Spring AI 2.0, Jackson 3, webmvc-test)에 실결합. 3.4 OSS 지원 종료. 하향은 이중 비용 |
 | 2 | 정준 ID | **Long(BIGINT, member_id 승계) + `account.external_uuid`(GC UUID 보존)** | Phase 3a 계약(JWT memberId, SSE 경로)에 Long이 박제. 이중 키면 양측 FK 이관 0건 |
-| 3 | 인증 스택 | **Spring Security(GC) 채택.** JWT HS512 단일 신규 시크릿, claims=`sub`+`memberId`(호환)+`role`+`admin`, access 15m / refresh 14d 회전 | refresh 회전·OAuth·BCrypt·@PreAuthorize 기구현. 전환기: `securityMatcher("/chat/**")` 체인 + SSA permitAll 체인 + RoleInterceptor 존치 → Phase 3b에 @PreAuthorize 수렴 |
+| 3 | 인증 스택 | **Spring Security(GC) 채택.** JWT HS512 단일 신규 시크릿(ADR-0006 개정 1이 Ed25519로 바꿨다), claims=`sub`+`memberId`(호환)+`role`+`admin`, access 15m / refresh 14d 회전 | refresh 회전·OAuth·BCrypt·@PreAuthorize 기구현. 전환기: `securityMatcher("/chat/**")` 체인 + SSA permitAll 체인 + RoleInterceptor 존치 → Phase 3b에 @PreAuthorize 수렴 |
 | 4 | 비밀번호 | DelegatingPasswordEncoder(`{sha256}` 매처) + 로그인 성공 시 BCrypt(12) lazy re-hash | SSA 무염 SHA-256은 일괄 변환 불가. Phase 3b에서 잔존 계정 강제 재설정 |
 | 5 | 모듈 트리 | 루트 `settings.gradle.kts` + build-logic 승격(컨벤션 플러그인 `ssa.java-library`/`ssa.kotlin-library`/`ssa.spring-boot-app`), bootable은 **`:app` 하나**. `:platform`(구 SSA common), `:course`, `:notification`, `:chat:{shared,user,auth,room,core,websocket,ai}`, `:tools:{playground,ngrinder}`, `libs.versions.toml` 단일 카탈로그 | `common` 이름 충돌 해소 + 표본의 "빌드 그래프 = 1차 순수성 방어선" 패턴 |
 | 6 | 경계 강제 | ArchUnit freeze 래칫 유지 + Modulith `@ApplicationModule`(초기 OPEN) + ModularityTests 병행. OPEN→CLOSED·패키지 루트 통일은 래칫 백로그 | 이중 표준은 과도기 비용으로 수용 |

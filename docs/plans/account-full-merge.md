@@ -1,6 +1,6 @@
 # 계정 전체 병합 계획: GeekChat 계정을 SSA 통합 계정(account)으로
 
-- 상태: **S1 구현(2026-12-28), S2부터 계획**. 2026-12-06 작성. 1절의 "지금 상태"는 작성 시점의 것이다
+- 상태: **S1 구현(2026-12-28), S2 완료(2026-12-29), S3 구현 중**. 2026-12-06 작성. 1절의 "지금 상태"는 작성 시점의 것이다
 - 근거 결정: 오너 결정 2026-12-05. GeekChat 계정을 SSA 통합 회원 계정으로 전체 병합하고, 공개 출시 전에 develop에서 진행한다. 범위는 계정과 토큰만이고, SSA가 유일한 토큰 발급자, geekchat은 별도 컨테이너로 남아 SSA 토큰을 검증만 한다. GeekChat 자체 가입, 로그인, refresh, OAuth(Google, Naver)는 닫는다
 - 관련: [ADR-0006](../adr/0006-identity-unification.md)(이 계획이 결정 7을 대체하고 결정 4, 9를 다시 연다), [ADR-0005](../adr/0005-auth-hardening.md), ADR-0003 Stage 4
 
@@ -83,7 +83,7 @@
 | 방식 | SSA의 `JWT_SECRET`을 geekchat도 받는다 | SSA가 개인키로 서명, SSA와 geekchat은 공개키로 검증. 헤더에 `kid` |
 | geekchat이 털리면 | 아무 회원, 아무 역할의 SSA 토큰을 만들 수 있다 | 검증만 가능, 위조 불가 |
 | 형식 함정(A1과 같은 부류) | SSA는 base64url 디코딩 64바이트, geekchat은 원문 바이트. 양쪽 디코딩을 맞추지 않으면 서명이 안 맞는다 | 키 파일 형식(PEM) 하나로 통일. 기동 때 키 종류와 길이 검사 |
-| 비용 | 환경변수 하나 공유. 코드 변경 최소 | 개인키 파일 하나(FCM 키처럼 경로로 마운트), 공개키 배포, 테스트용 키 쌍. jjwt 0.13 [가정: `Jwts.SIG.EdDSA` 지원, 구현 전 확인] |
+| 비용 | 환경변수 하나 공유. 코드 변경 최소 | 개인키 파일 하나(FCM 키처럼 경로로 마운트), 공개키 배포, 테스트용 키 쌍(실행할 때마다 만들어 저장소에 두지 않는다). jjwt 0.13의 `Jwts.SIG.EdDSA`로 확인했다 |
 | 키 회전 | 두 서비스 동시 교체 | 새 `kid` 추가 후 옛 키 퇴역 |
 
 - **추천 (b)**. 결정 4의 "단일 시크릿"은 흡수 뒤 한 프로세스가 발급과 검증을 다 할 때의 판단이었고, 이제 검증자가 다른 컨테이너다. 어느 쪽이든 `iss`(예: `ssa`)를 넣고 양쪽이 검사한다.
@@ -257,7 +257,7 @@ ORDER BY 1;
 | `GET /auth/me` | 남김. 두 앱이 내 id와 닉네임을 여기서 읽는다(Web `lib/api/chat-auth.ts:37-39`, Android `ChatApi.kt:27`). 이름 정리는 나중 |
 | `/api/**`, `/ws` | 남김. 인증만 SSA 토큰으로 바뀐다 |
 | 테이블 `refresh_token`, `user_provider` | 코드에서 쓰지 않게 하고, 삭제는 되돌릴 수 없으므로 마지막 단계에서 별도 승인 |
-| 환경변수 `GEEKCHAT_JWT_SECRET` | 옛 토큰 수용을 닫은 뒤 제거. M2(b)면 SSA `JWT_SECRET`도 새 키로 바뀐다 |
+| 환경변수 `GEEKCHAT_JWT_SECRET` | 옛 토큰 수용을 닫은 뒤 제거. SSA의 `JWT_SECRET`은 S3부터 서명에 쓰지 않는다. 옛 토큰의 검증용으로만 남고, 새 서버에서는 비워 둔다 |
 
 ### M12. 기존 테스트 수정 승인 요청
 
@@ -313,10 +313,10 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 |---|---|---|---|
 | S0 | 오너: §7 결정, M9 건수 SQL, 전환기 0 조건 확인 | 결과 표 | 없음 |
 | S1 | (2026-12-28 구현) geekchat Flyway 도입(M10(B), 기준선은 운영 구조 조회로), `users.account_id` UNIQUE 인덱스(M8-1) | 기준선 비교, Postgres 컨테이너 마이그레이션 테스트 | 이전 이미지(Flyway가 없어 제약이 있어도 뜬다). 제약은 `DROP CONSTRAINT`(V2 머리말) |
-| S2 | 오너 런북: 브리지 후보 연결, GeekChat 전용 계정 처리(M9). 이어서 멱등 백필 마이그레이션(M8-3) | 미연결 0건(연결 후보를 남겼다면 그 수만큼) | 런북에 되돌리기 SQL을 함께 둔다(CONFIRMED → PENDING, `account_id` NULL) |
-| S3 | SSA: 새 키와 클레임으로 발급, 옛 HS512 토큰도 24시간 동안 검증. geekchat: SSA 토큰 검증(M2, M3), JIT(M6), DB 역할(M7), WS 만료 종료(M5), 옛 GeekChat 토큰도 계속 수용. nginx 로그(M5(a)) | §5 테스트. 배포 스모크는 `/chat/health`만 보므로 SSA 토큰으로 채팅 API와 WS를 한 번씩 부르는 손검증을 더한다 | 이전 이미지. 새 키로 발급된 토큰은 무효가 되므로 재로그인 |
+| S2 | (2026-12-29 운영에서 실행) 오너 런북: 브리지 후보 연결 1건, GeekChat 전용 계정 은퇴 4건(M9). 미연결이 0건이라 멱등 백필 마이그레이션(M8-3)은 만들지 않았다. S3 배포 직전에 미연결 건수를 다시 세고, 0이 아니면 4-2부터 다시 한다 | 미연결 0건(연결 후보를 남겼다면 그 수만큼) | 런북에 되돌리기 SQL을 함께 둔다(CONFIRMED → PENDING, `account_id` NULL) |
+| S3 | SSA(2026-12-29 구현): 새 키와 클레임으로 발급, 옛 HS512 토큰은 `JWT_SECRET`이 설정된 동안만 검증(옛 서버가 내려가 살아 있는 토큰이 없으므로 비워 둔다). geekchat: SSA 토큰 검증(M2, M3), JIT(M6), DB 역할(M7), WS 만료 종료(M5), 옛 GeekChat 토큰도 계속 수용. nginx 로그(M5(a)) | §5 테스트. 배포 스모크는 `/chat/health`만 보므로 SSA 토큰으로 채팅 API와 WS를 한 번씩 부르는 손검증을 더한다 | 이전 이미지. SSA는 `.env`의 `JWT_SECRET`을 먼저 채워야 기동한다. 새 키로 발급된 토큰은 무효가 되므로 재로그인 |
 | S4 | Web, Android가 SSA 토큰으로 전환 | 두 앱의 채팅 스모크(방 목록, 메시지 송수신, WS 재연결) | 각 앱 이전 빌드. S3가 옛 토큰을 계속 받으므로 안전 |
-| S5 | geekchat 인증 경로와 옛 토큰 수용을 닫는다(M11), 테스트 하네스 교체(M12) | 옛 토큰 401, 닫은 경로 404 | 이전 이미지 |
+| S5 | geekchat 인증 경로와 옛 토큰 수용을 닫는다(M11), 테스트 하네스 교체(M12) | 옛 토큰 401, 닫은 경로 404, SSA 기동 로그가 `acceptsHs512=false` | 이전 이미지 |
 | S6 | 별도 승인: `users.account_id` NOT NULL, `refresh_token`, `user_provider` 삭제, 옛 환경변수 제거 | 고아 0, 미연결 0 | NOT NULL은 되돌릴 수 있으나 테이블 삭제는 되돌릴 수 없다. 삭제 전 백업 |
 | 별도 계획 | M4(b) refresh와 15분 access, 필요하면 M5(b). **M4(a)(24시간)를 고르면 이 계획과 구현이 공개(도메인, 터널) 앞의 관문이다** | 그 계획에서 | 그 계획에서 |
 
@@ -327,7 +327,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 
 | 레벨 | 케이스 |
 |---|---|
-| SSA 단위 | 발급 토큰에 `sub` = account id, `memberId`, `role`, `username`, `iss`가 있고 헤더에 `kid`가 있다. 로그인과 가입 세 곳이 모두 같은 형식으로 발급한다. 옛 HS512 토큰도 전환 기간에 통과하고, 기간 뒤 거부된다 |
+| SSA 단위 (구현 `TokenServiceEd25519Test`, `AccessTokenUsernameTest`, `ProdTokenKeyTest`) | 발급 토큰에 `sub` = account id, `memberId`, `role`, `username`, `iss`가 있고 헤더에 `kid`가 있다. 로그인과 가입 세 곳이 모두 같은 형식으로 발급한다. 옛 HS512 토큰은 `JWT_SECRET`이 설정된 동안 통과하고, 비우면 거부된다 |
 | geekchat 단위 | SSA 공개키로 검증 통과. `iss`가 다르거나 서명 키가 다르면 거부. 옛 GeekChat 토큰은 S5 뒤 거부. `role` 클레임과 무관하게 `users.role`로 권한이 정해진다 |
 | geekchat 통합 | `account_id`로 사용자를 찾아 principal이 `users.id`. 없는 account면 JIT로 한 번만 생성(동시 첫 요청 두 개에도 행 하나). username 충돌이면 NULL로 생성 |
 | WebSocket | SSA 토큰으로 연결, `exp`에 서버가 닫음, 만료 토큰 연결 거부 |

@@ -10,6 +10,7 @@ import com.example.simplescheduleapp.lecture.general.application.LectureEnrollme
 import com.example.simplescheduleapp.lecture.general.application.command.LectureEnrollmentCancelCommand;
 import com.example.simplescheduleapp.lecture.general.application.command.LectureEnrollmentCreateCommand;
 import com.example.simplescheduleapp.lecture.general.application.command.PendingLectureEnrollmentCancelCommand;
+import com.example.simplescheduleapp.member.domain.Username;
 import com.example.simplescheduleapp.member.presentation.response.LoginResponse;
 import com.example.simplescheduleapp.student.application.StudentService;
 import com.example.simplescheduleapp.student.application.command.StudentSignUpCommand;
@@ -42,7 +43,7 @@ public class StudentController {
     ) {
         StudentSignUpCommand command = request.toCommand();
         Long id = studentService.signUpStudent(command);
-        Token token = tokenService.createToken(id, Role.STUDENT);
+        Token token = tokenService.createToken(id, Role.STUDENT, Username.normalize(request.username()));
         return ResponseEntity.ok(new LoginResponse(id, token.accessToken(), Role.STUDENT.name()));
     }
 

@@ -38,7 +38,7 @@
 
 1. **새 서버 준비 → #90 머지(운영 배포).** 오너와 관리자가 한다. 순서:
    1. 관리자에게 계정을 요청한다.
-   2. [deploy/README.md](deploy/README.md) §1을 따른다: Docker CE, `/opt/ssa`, `.env`(600), FCM 키(644), SELinux.
+   2. [deploy/README.md](deploy/README.md) §1을 따른다: Docker CE, `/opt/ssa`, `.env`(600), FCM 키(644), 토큰 키 쌍(644), SELinux.
    3. §2에서 시크릿 4개를 갱신한다(`DEPLOY_SSH_KEY`는 새로 발급).
    4. 노트북에서 접속 점검을 한 뒤 WireGuard를 끈다.
    5. 오너 확인을 받고 #90을 머지한다.
@@ -93,7 +93,7 @@ memguard -- ./gradlew --max-workers=2 buildAll                      # CI와 같�
 - nginx는 `up -d`로 갱신되지 않는다. CD가 `docker restart ssa-nginx`를 하고(reload가 아니라 restart여야 upstream DNS를 다시 푼다), 스모크는 401이어야 통과다.
 - FCM 키는 644여야 한다. 앱 컨테이너 사용자 `spring`이 읽어야 하므로, 600이면 `FcmConfig`가 기동을 멈춘다. 키는 `secrets` 디렉터리의 700 권한이 지킨다.
 - 원격 명령의 URL은 따옴표로 감싼다. 옛 서버 셸 zsh가 `?`를 글로브로 먹어 2026-08-13 스모크가 거짓으로 실패했다. 새 서버의 셸은 확인 필요.
-- `JWT_SECRET`은 base64url이어야 한다. GHCR pull은 CI의 `GITHUB_TOKEN`으로만 된다(gh CLI 토큰엔 `read:packages`가 없다). Supabase는 세션 풀러 호스트로 붙는다(direct 호스트는 IPv6 전용).
+- 토큰은 `secrets/token-private.pem`(Ed25519)으로 서명한다. `JWT_SECRET`은 옛 이미지로 롤백할 때만 채우고, 그때는 base64url이어야 한다. GHCR pull은 CI의 `GITHUB_TOKEN`으로만 된다(gh CLI 토큰엔 `read:packages`가 없다). Supabase는 세션 풀러 호스트로 붙는다(direct 호스트는 IPv6 전용).
 
 **빌드와 테스트**
 - Gradle은 memguard 자동 감싸기 대상이 아니다. 직접 `memguard -- ./gradlew --max-workers=2 <태스크>`로 돌린다.

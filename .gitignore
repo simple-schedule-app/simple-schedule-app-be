@@ -51,3 +51,4 @@ out/
 !*.example
 secrets/
 *service-account*.json
+*.pem

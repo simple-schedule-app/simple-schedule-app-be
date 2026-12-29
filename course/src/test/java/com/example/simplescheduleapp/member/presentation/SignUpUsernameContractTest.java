@@ -17,6 +17,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -63,7 +65,7 @@ class SignUpUsernameContractTest {
 
     private void stubSuccessfulSignUp() {
         doReturn(1L).when(studentService).signUpStudent(any());
-        doReturn(new Token("token")).when(tokenService).createToken(1L, Role.STUDENT);
+        doReturn(new Token("token")).when(tokenService).createToken(eq(1L), eq(Role.STUDENT), anyString());
     }
 
     @DisplayName("대문자 username을 DTO 단계에서 막지 않는다 (정규화는 도메인의 몫이다)")

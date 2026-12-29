@@ -52,7 +52,11 @@ spring:
       password: ${REDIS_PASSWORD:}
 
 token:
-  secretKey: ${TOKEN_SECRETKEY}
+  # Ed25519로 서명한다. 경로에 기본값을 두지 않는다. 빠지면 기동이 실패해야 하고, HS512로 내려가면 채팅 서버가 토큰을 거부한다.
+  privateKeyPath: ${TOKEN_PRIVATEKEYPATH}
+  publicKeysPath: ${TOKEN_PUBLICKEYSPATH}
+  # 전환 전에 발급한 HS512 토큰의 검증용. 비우면 그 토큰을 거부한다.
+  secretKey: ${TOKEN_SECRETKEY:}
   accessTokenExpirationMillis: ${TOKEN_ACCESSTOKENEXPIRATIONMILLIS:86400000}
 
 fcm:

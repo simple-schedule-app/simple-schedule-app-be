@@ -4,6 +4,7 @@ import com.example.simplescheduleapp.common.auth.PublicEndpoint;
 import com.example.simplescheduleapp.common.auth.Role;
 import com.example.simplescheduleapp.common.auth.Token;
 import com.example.simplescheduleapp.common.auth.TokenService;
+import com.example.simplescheduleapp.member.domain.Username;
 import com.example.simplescheduleapp.member.presentation.response.LoginResponse;
 import com.example.simplescheduleapp.parent.application.ParentService;
 import com.example.simplescheduleapp.parent.application.command.ParentSignUpCommand;
@@ -30,7 +31,7 @@ public class ParentController {
     ) {
         ParentSignUpCommand command = request.toCommand();
         Long id = parentService.signUpParent(command);
-        Token token = tokenService.createToken(id, Role.PARENT);
+        Token token = tokenService.createToken(id, Role.PARENT, Username.normalize(request.username()));
         return ResponseEntity.ok(new LoginResponse(id, token.accessToken(), Role.PARENT.name()));
     }
 }

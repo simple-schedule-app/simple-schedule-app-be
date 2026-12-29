@@ -6,7 +6,8 @@ spring:
       bootstrap-servers: "localhost:9092"
 
 # ⚠ 기본값은 로컬 개발 전용(이미 공개된 값 — docs/SECURITY.md의 로테이션 대상).
-# 환경변수 JWT_SECRET으로 덮어쓸 수 있으며, 운영은 application-prod.yml에서 필수 env로 주입된다.
+# 환경변수 JWT_SECRET으로 덮어쓸 수 있다. 운영은 Ed25519 키 파일로 서명하고(application-prod.yml), 이 값은 옛 토큰 검증에만 쓴다.
+# 로컬에서 채팅 서버까지 SSA 토큰으로 쓰려면 token.privateKeyPath와 token.publicKeysPath를 준다(만드는 법은 deploy/README.md §1).
 token:
   secretKey: ${JWT_SECRET:YS1zdXBlci1kdXBlci1sb25nLWFuZC11bHRyYS1zZWN1cmUtc2VjcmV0LWtleS1mb3Itand0LW11c3QtYmUtYXQtbGVhc3QtNjQtYnl0ZXM=}
   accessTokenExpirationMillis: ${JWT_ACCESS_EXPIRATION_MS:86400000}

@@ -5,6 +5,7 @@ import com.example.simplescheduleapp.common.auth.Token;
 import com.example.simplescheduleapp.common.auth.TokenService;
 import com.example.simplescheduleapp.member.application.LoginResult;
 import com.example.simplescheduleapp.member.application.MemberService;
+import com.example.simplescheduleapp.member.domain.Username;
 import com.example.simplescheduleapp.member.presentation.request.LoginRequest;
 import com.example.simplescheduleapp.member.presentation.response.LoginResponse;
 import jakarta.validation.Valid;
@@ -28,7 +29,8 @@ public class MemberController {
             @Valid @RequestBody LoginRequest request
     ) {
         LoginResult result = memberService.login(request.username(), request.password());
-        Token token = tokenService.createToken(result.memberId(), result.role());
+        Token token = tokenService.createToken(
+                result.memberId(), result.role(), Username.normalize(request.username()));
         return ResponseEntity.ok(new LoginResponse(result.memberId(), token.accessToken(), result.role().name()));
     }
 }

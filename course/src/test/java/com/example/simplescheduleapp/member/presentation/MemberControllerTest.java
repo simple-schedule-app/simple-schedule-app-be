@@ -40,7 +40,7 @@ class MemberControllerTest {
     @Test
     void 로그인_성공_컨트롤러_검증() throws Exception {
         when(memberService.login("jungsehui", "Password123!")).thenReturn(new LoginResult(1L, Role.STUDENT));
-        when(tokenService.createToken(1L, Role.STUDENT)).thenReturn(new Token("randomAccessToken"));
+        when(tokenService.createToken(1L, Role.STUDENT, "jungsehui")).thenReturn(new Token("randomAccessToken"));
 
         String json = "{ \"username\" : \"jungsehui\", \"password\" : \"Password123!\" }";
 
