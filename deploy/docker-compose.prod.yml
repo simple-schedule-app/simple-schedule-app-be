@@ -48,7 +48,11 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      TOKEN_SECRETKEY: ${JWT_SECRET}
+      # 토큰 서명과 검증 키(Ed25519). 만드는 법은 deploy/README.md §1
+      TOKEN_PRIVATEKEYPATH: /app/config/token-private.pem
+      TOKEN_PUBLICKEYSPATH: /app/config/token-public.pem
+      # Ed25519 전환 전에 발급한 토큰의 검증용. 비우면 그 토큰을 거부한다
+      TOKEN_SECRETKEY: ${JWT_SECRET:-}
       TOKEN_ACCESSTOKENEXPIRATIONMILLIS: ${JWT_ACCESS_EXPIRATION_MS:-86400000}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       FCM_KEY_JSON: /app/config/fcm-service-account.json
@@ -56,6 +60,8 @@ services:
     volumes:
       # FCM 서비스 계정 JSON은 서버에만 두고 마운트 (이미지/저장소에 포함 금지)
       - ./secrets/fcm-service-account.json:/app/config/fcm-service-account.json:ro
+      - ./secrets/token-private.pem:/app/config/token-private.pem:ro
+      - ./secrets/token-public.pem:/app/config/token-public.pem:ro
     depends_on:
       redis:
         condition: service_healthy

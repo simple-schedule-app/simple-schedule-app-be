@@ -5,7 +5,7 @@ course·notification이 공유하는 **라이브러리 모듈** (bootJar 비활�
 ## 포함 내용
 - `common.event` — `DomainEvent`(단일 테이블 상속 엔티티, uuid/status/targetDomainId, soft delete), `EventStatus`
 - `common.kafka` — `KafkaLectureEventMessage`(record), `LectureEventType`, `topic.KafkaTopics`(토픽 상수)
-- JWT 인증 (jjwt 0.12.5) — `token.secretKey`, `accessTokenExpirationMillis` 설정 필요
+- JWT 인증 (jjwt): `TokenService`가 발급과 검증을 맡는다. 운영은 Ed25519 키 파일(`token.privateKeyPath`, `token.publicKeysPath`)로 서명하고, 채팅 서버가 같은 공개키로 검증한다. 클레임 이름(`iss`, `sub`, `username`)과 `kid`는 채팅 서버와의 계약이라 `TokenServiceEd25519Test`가 고정한다. 키 파일이 없는 로컬과 테스트는 `token.secretKey`(HS512)로 서명한다
 - 공통 도메인 베이스 (`SoftDeletedDomain` 등), 공통 예외
 - `testFixtures/` — 하위 모듈 테스트가 쓰는 픽스처: `@SpringBootTest` 지원, `@EmbeddedKafka` 지원, Fixture Monkey 1.1.11
 

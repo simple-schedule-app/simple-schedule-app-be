@@ -86,7 +86,7 @@ class AuthArgumentResolverTest {
     @DisplayName("유효한 Bearer 토큰이면 memberId를 주입한다")
     @Test
     void resolvesMemberIdFromValidToken() throws Exception {
-        Token token = tokenService.createToken(7L, Role.STUDENT);
+        Token token = tokenService.createToken(7L, Role.STUDENT, "jungsehui");
         given(httpRequest.getHeader("Authorization")).willReturn("Bearer " + token.accessToken());
 
         Object resolved = resolver.resolveArgument(param("requiredAuth"), null, webRequest, null);
@@ -159,7 +159,7 @@ class AuthArgumentResolverTest {
     @DisplayName("역할이 있는 토큰은 Role을 주입한다")
     @Test
     void resolvesRoleFromValidToken() throws Exception {
-        Token token = tokenService.createToken(7L, Role.TUTOR);
+        Token token = tokenService.createToken(7L, Role.TUTOR, "jungsehui");
         given(httpRequest.getHeader("Authorization")).willReturn("Bearer " + token.accessToken());
 
         Object resolved = resolver.resolveArgument(roleParam(), null, webRequest, null);

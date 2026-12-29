@@ -48,6 +48,6 @@ class TokenServiceSecretLengthTest {
     void acceptsExactly64Bytes() {
         TokenService tokenService = new TokenService(new TokenProperty(base64UrlOf(64), 60_000L));
 
-        assertThat(tokenService.createToken(1L, Role.STUDENT).accessToken()).isNotBlank();
+        assertThat(tokenService.createToken(1L, Role.STUDENT, "jungsehui").accessToken()).isNotBlank();
     }
 }

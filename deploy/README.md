@@ -58,7 +58,21 @@ sudo firewall-cmd --reload
 `.env` 구성: `deploy/.env.example`을 `/opt/ssa/.env`로 복사해 값 채움 (`chmod 600`). 2026-10 서버 교체로 옛 값은 남아 있지 않다. 노출 이력이 있는 시크릿(§0)은 이번에 새로 발급한다.
 FCM JSON: `/opt/ssa/secrets/fcm-service-account.json` 배치 (`chmod 644`). 600으로 두면 안 된다. 앱 컨테이너는 이미지 안의 시스템 계정 `spring`으로 돌고(`app/Dockerfile`), 그 uid는 배포 계정과 다르다. 그러면 컨테이너가 키를 못 읽고, `FcmConfig`가 `IllegalStateException`을 던져 앱이 기동하지 못한다. 키는 상위 디렉터리 `secrets`의 700 권한이 지킨다. 서버의 다른 계정은 그 디렉터리를 지나갈 수 없고, 컨테이너는 디렉터리를 거치지 않고 파일만 마운트로 받는다.
 
-**SELinux (Rocky 기본은 enforcing). 키를 넣은 뒤에 한다.** nginx 설정(`./nginx/...`)과 FCM 키(`./secrets/fcm-service-account.json`)는 바인드 마운트로 컨테이너에 들어간다. SELinux가 막으면 nginx는 설정을 못 읽어 뜨지 않고, 앱은 위와 같은 이유로 기동하지 못한다. Docker가 SELinux 라벨을 쓰는지는 데몬 설정에 달려 있으므로, 기본값을 가정하지 않고 서버에서 확인한다.
+**토큰 키(Ed25519).** 로그인 토큰의 서명 키다. 서버에서 만들고 밖으로 옮기지 않는다. 배포 계정으로 실행한다.
+
+```bash
+cd /opt/ssa/secrets
+openssl genpkey -algorithm ed25519 -out token-private.pem
+openssl pkey -in token-private.pem -pubout -out token-public.pem
+chmod 644 token-private.pem token-public.pem
+```
+
+- 권한이 644인 이유와 지키는 방법은 FCM 키와 같다.
+- **첫 배포 전에 만든다.** 파일이 없으면 Docker가 그 이름의 빈 폴더를 만들어 마운트하고, 앱은 `토큰 키 파일을 읽지 못했다`를 남기고 기동하지 않는다. 이때는 폴더를 지우고(`rmdir`) 키를 만든 뒤 컨테이너를 다시 만든다.
+- 개인키(`token-private.pem`)는 `ssa-app`만 읽는다. 다른 컨테이너에 마운트하지 않는다. 새어 나가면 누구나 아무 회원의 토큰을 만들 수 있으므로 바로 교체한다.
+- **교체 순서.** 새 키 쌍을 다른 이름으로 만들고, 새 공개키를 `token-public.pem` 끝에 이어 붙인다(`cat new-public.pem >> token-public.pem`). 공개키를 읽는 컨테이너를 모두 재시작한 다음, 새 개인키의 내용을 `token-private.pem`에 덮어쓰고(`cat new-private.pem > token-private.pem`. `mv`로 바꾸면 이미 떠 있는 컨테이너는 옛 파일을 계속 본다) `ssa-app`을 재시작한다. 옛 토큰의 수명(24시간)이 지나면 옛 공개키를 지우고 다시 재시작한다. 개인키가 새어 나갔다면 기다리지 않고 옛 공개키를 바로 지운다(모두 다시 로그인한다).
+
+**SELinux (Rocky 기본은 enforcing). 키를 넣은 뒤에 한다.** nginx 설정(`./nginx/...`)과 키 파일(`./secrets/`의 FCM 키와 토큰 키)은 바인드 마운트로 컨테이너에 들어간다. SELinux가 막으면 nginx는 설정을 못 읽어 뜨지 않고, 앱은 위와 같은 이유로 기동하지 못한다. Docker가 SELinux 라벨을 쓰는지는 데몬 설정에 달려 있으므로, 기본값을 가정하지 않고 서버에서 확인한다.
 
 ```bash
 getenforce                                    # Enforcing 인가
@@ -78,7 +92,7 @@ sudo restorecon -Rv /opt/ssa/nginx /opt/ssa/secrets
 
 하나라도 해당하지 않으면 할 일이 없다.
 
-**확인.** 첫 배포의 스모크(401)가 통과하면 두 마운트 모두 읽힌 것이다. nginx가 떠 있어야 응답이 오고, 앱은 FCM 키를 읽어야 기동하기 때문이다. 실패하면 `docker logs ssa-nginx`에서 `Permission denied`를, `docker logs ssa-app`에서 `Failed to initialize FirebaseApp`을 찾는다. 파일 권한 문제인지 SELinux 문제인지는 `sudo ausearch -m avc -ts recent`에 거부 기록이 있는지로 가른다.
+**확인.** 첫 배포의 스모크(401)가 통과하면 두 마운트 모두 읽힌 것이다. nginx가 떠 있어야 응답이 오고, 앱은 FCM 키와 토큰 키를 읽어야 기동하기 때문이다. 실패하면 `docker logs ssa-nginx`에서 `Permission denied`를, `docker logs ssa-app`에서 `Failed to initialize FirebaseApp`이나 `토큰 키 파일을 읽지 못했다`를 찾는다. 파일 권한 문제인지 SELinux 문제인지는 `sudo ausearch -m avc -ts recent`에 거부 기록이 있는지로 가른다.
 
 ## 1B. Oracle Cloud Always Free(A1) 서버 세팅 (1회)
 
@@ -135,7 +149,7 @@ sudo mkdir -p /opt/ssa/secrets /opt/ssa/nginx && sudo chown -R ssa-deploy:ssa-de
 sudo chmod 700 /opt/ssa/secrets
 ```
 
-`.env`와 FCM 키는 §1과 같다(`.env` 600, FCM 키 644, 소유자 `ssa-deploy`). `.env`의 `GHCR_OWNER`는 `simple-schedule-app`이다. `.env`에는 `IMAGE_TAG` 줄을 두지 않는다. 있으면 손으로 compose를 부를 때 태그를 빼먹어도 그 값(옛 예시의 `latest`)으로 떠서, 태그 필수 검사가 조용히 꺼진다. 확인: `grep -c '^IMAGE_TAG=' /opt/ssa/.env`가 0이어야 한다.
+`.env`, FCM 키, 토큰 키는 §1과 같다(`.env` 600, 키 파일 644, 소유자 `ssa-deploy`). `.env`의 `GHCR_OWNER`는 `simple-schedule-app`이다. `.env`에는 `IMAGE_TAG` 줄을 두지 않는다. 있으면 손으로 compose를 부를 때 태그를 빼먹어도 그 값(옛 예시의 `latest`)으로 떠서, 태그 필수 검사가 조용히 꺼진다. 확인: `grep -c '^IMAGE_TAG=' /opt/ssa/.env`가 0이어야 한다.
 
 **첫 배포 직전 (DB).** Supabase 무료 프로젝트는 7일 동안 연결이 없으면 일시정지된다(2026-10-31에 실제로 멈췄다, 오너 메일). 일시정지 상태면 대시보드에서 먼저 켠다(Restore). 켜도 pooler 주소는 그대로다. 켜지 않으면 앱이 기동 중 DB 연결에서 실패해 Flyway 검증까지 가지 못하고 스모크가 실패한다. 켠 뒤 7일 안에 배포하지 않으면 다시 멈추므로 배포 직전에 켠다. 진행 중 특강 확인 쿼리(`HANDOFF.md` §5의 2)도 DB가 켜져 있어야 돈다.
 
@@ -177,7 +191,7 @@ sudo chmod 700 /opt/ssa/secrets
    ssh -i ~/.ssh/ssa_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes \
        -o UserKnownHostsFile=<DEPLOY_SSH_KNOWN_HOSTS에 넣은 내용을 그대로 저장한 파일> \
        <배포 계정>@<서버 주소> \
-       'docker ps >/dev/null && ls -ldZ /opt/ssa/nginx /opt/ssa/secrets && ls -lZ /opt/ssa/.env /opt/ssa/secrets/fcm-service-account.json'
+       'docker ps >/dev/null && ls -ldZ /opt/ssa/nginx /opt/ssa/secrets && ls -lZ /opt/ssa/.env /opt/ssa/secrets/fcm-service-account.json /opt/ssa/secrets/token-*.pem'
    ```
    - 이 점검이 필요한 이유: CI의 접속 확인 단계(`deploy.yml`의 `Verify SSH connectivity`)는 SSH가 왜 실패했는지 가려 주지 못한다. 키, 계정, `authorized_keys`, 호스트 키 고정, (VM이면) 피어 키 충돌이 모두 같은 단계의 실패로 나온다.
    - 키 인증이 거부되고 관리자가 `authorized_keys`를 손으로 만들었다면(VM), SELinux 라벨도 확인한다(`sudo restorecon -Rv ~<배포 계정>/.ssh`).

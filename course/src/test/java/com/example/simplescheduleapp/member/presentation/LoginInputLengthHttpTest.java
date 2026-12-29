@@ -83,7 +83,7 @@ class LoginInputLengthHttpTest {
         String username = "a".repeat(64);
         String password = "b".repeat(72);
         given(memberService.login(username, password)).willReturn(new LoginResult(1L, Role.STUDENT));
-        given(tokenService.createToken(1L, Role.STUDENT)).willReturn(new Token("access-token"));
+        given(tokenService.createToken(1L, Role.STUDENT, username)).willReturn(new Token("access-token"));
 
         mockMvc.perform(MockMvcRequestBuilders.post("/login")
                         .contentType(MediaType.APPLICATION_JSON)
