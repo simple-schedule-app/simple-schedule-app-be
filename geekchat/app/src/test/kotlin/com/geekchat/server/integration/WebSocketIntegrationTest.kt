@@ -167,6 +167,7 @@ class WebSocketIntegrationTest {
         // Connect both users
         val (session1, _) = connectWs(token1)
         val (session2, messages2) = connectWs(token2)
+        assertEquals("connected", messages2.poll(5, TimeUnit.SECONDS)?.let { objectMapper.readTree(it).get("type").asText() })
 
         // User1 sends typing_start
         val typingPayload = objectMapper.writeValueAsString(

@@ -78,6 +78,10 @@ class ChatWebSocketHandler(
             "ws_connected userId={} socketId={} roomCount={} totalConnections={}",
             userId, session.id, members.size, sessionManager.getTotalConnections(),
         )
+
+        // Last: from here on the session gets every message of its rooms, so a client that refetches on this frame
+        // misses nothing. An open socket does not mean that yet, the checks and the joins above come after it.
+        sendToSession(session, WsOutMessage("connected", emptyMap<String, Any>()))
     }
 
     override fun afterConnectionClosed(session: WebSocketSession, status: CloseStatus) {

@@ -165,7 +165,7 @@ GET /auth/google                 → 302 to https://accounts.google.com/...
 - `lastConnectionTime: userId → ms` (재연결 rate limit, 2초)
 - `expiresAt: sessionId → Instant` (SSA 토큰으로 연 세션만. `ExpiredSessionCloser`가 10초마다 지난 것을 닫는다)
 
-연결 시: JWT 검증 → 등록 → `chatRoomMemberRepository.findAllByUserId()`로 모든 방 자동 join.
+연결 시: JWT 검증 → 등록 → `chatRoomMemberRepository.findAllByUserId()`로 모든 방 자동 join → 그 세션에 `connected` 발송(`WEBSOCKET.md` 4.10).
 
 ## 7. 스케줄러
 

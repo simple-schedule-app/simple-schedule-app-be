@@ -244,6 +244,7 @@ class SsaTokenIntegrationTest {
     fun `a WebSocket opened with an SSA token is that account's user, and is closed when the token runs out`() {
         val expiresAt = Instant.now().plusSeconds(10)
         val client = Client(ssa.issue(accountId, username, expiresAt = expiresAt))
+        assertEquals("connected", client.frames.poll(5, TimeUnit.SECONDS)?.get("type")?.asText())
 
         // Any answer to a message shows the connection was accepted: the handler refuses strangers with NOT_AUTHENTICATED.
         client.session.sendMessage(TextMessage("""{"type":"hello"}"""))
