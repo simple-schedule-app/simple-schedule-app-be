@@ -1,6 +1,6 @@
 package com.geekchat.server.websocket.presentation
 
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
+import com.geekchat.server.auth.infrastructure.security.AccessTokenAuthenticator
 import com.geekchat.server.chat.application.service.MessageService
 import com.geekchat.server.common.error.ChatError
 import com.geekchat.server.common.error.Either
@@ -31,7 +31,7 @@ class ChatWebSocketHandlerSendErrorTest {
     private val messageService = mockk<MessageService>()
     private val handler = ChatWebSocketHandler(
         mapper,
-        mockk<JwtTokenProvider>(),
+        mockk<AccessTokenAuthenticator>(),
         sessionManager,
         WebSocketBroadcasterAdapter(sessionManager, mapper),
         messageService,

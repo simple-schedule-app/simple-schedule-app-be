@@ -29,7 +29,7 @@ class ChatWebSocketHandlerTypingTest {
 
     private val handler = ChatWebSocketHandler(
         objectMapper = JsonMapper.builder().build(),
-        jwtTokenProvider = mockk(),
+        accessTokenAuthenticator = mockk(),
         sessionManager = sessionManager,
         broadcaster = broadcaster,
         messageService = mockk(),

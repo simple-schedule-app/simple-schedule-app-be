@@ -10,9 +10,6 @@ import io.jsonwebtoken.security.Keys
 import org.springframework.stereotype.Component
 import java.util.Date
 
-/** Identity extracted from a validated access token: subject + role claim. */
-data class AuthenticatedUser(val userId: String, val role: String)
-
 @Component
 class JwtTokenProvider(
     private val appProperties: AppProperties,

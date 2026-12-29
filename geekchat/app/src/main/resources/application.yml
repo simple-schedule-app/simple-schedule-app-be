@@ -105,6 +105,9 @@ app:
     secret: ${JWT_SECRET}
     access-token-expiry: 15m
     refresh-token-expiry-days: 14
+  ssa:
+    # PEM file with SSA's public keys. Set but unreadable: the app does not start. Not set: SSA's tokens are refused.
+    public-keys-path: ${SSA_PUBLIC_KEYS_PATH:}
   frontend-url: ${FRONTEND_URL:http://localhost:3000}
   # 추가 허용 origin (CSV). frontend-url 하나로는 로컬 개발·배포·프리뷰를 동시에
   # 담을 수 없어 분리한다. REST CORS(SecurityConfig)와 WS 핸드셰이크(WebSocketConfig)가

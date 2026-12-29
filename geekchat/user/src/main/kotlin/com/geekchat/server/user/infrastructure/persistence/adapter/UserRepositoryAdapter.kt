@@ -29,6 +29,9 @@ class UserRepositoryAdapter(
     override fun findByUsername(username: String): User? =
         jpaRepository.findByUsername(username)?.toDomain()
 
+    override fun findByAccountId(accountId: Long): User? =
+        jpaRepository.findByAccountId(accountId)?.toDomain()
+
     override fun findByEmail(email: String): User? =
         jpaRepository.findFirstByEmail(email)?.toDomain()
 
@@ -44,6 +47,9 @@ class UserRepositoryAdapter(
 
     override fun save(user: User): User =
         jpaRepository.save(UserJpaEntity.fromDomain(user)).toDomain()
+
+    @Transactional
+    override fun insertUnlessTaken(user: User): Boolean = jpaRepository.insertUnlessTaken(user) == 1
 
     override fun existsByUsername(username: String): Boolean =
         jpaRepository.existsByUsername(username)

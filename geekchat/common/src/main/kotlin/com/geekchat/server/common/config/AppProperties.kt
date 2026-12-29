@@ -10,6 +10,7 @@ data class AppProperties(
     // Additional CORS allow patterns (e.g. https://[wildcard].vercel.app for preview deploys).
     val frontendOriginPatterns: List<String> = emptyList(),
     val oauth: OAuthProperties = OAuthProperties(),
+    val ssa: SsaProperties = SsaProperties(),
 ) {
     data class JwtProperties(
         // No default: the app must fail fast at startup if JWT_SECRET is not provided
@@ -24,6 +25,11 @@ data class AppProperties(
             }
         }
     }
+
+    data class SsaProperties(
+        /** PEM file with the public keys of SSA's access tokens. Blank: SSA's tokens are refused. */
+        val publicKeysPath: String = "",
+    )
 
     data class OAuthProperties(
         val callbackUrl: String = "",

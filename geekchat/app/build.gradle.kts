@@ -38,6 +38,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
 
+    // Tests sign access tokens as SSA does. Same version as :auth.
+    testImplementation("io.jsonwebtoken:jjwt-api:0.13.0")
+
     // Real PostgreSQL for what H2 does not show (error texts, rejected characters). Needs Docker; versions from Boot.
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")

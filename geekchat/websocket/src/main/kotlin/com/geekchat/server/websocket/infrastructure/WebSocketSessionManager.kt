@@ -2,6 +2,7 @@ package com.geekchat.server.websocket.infrastructure
 
 import org.springframework.stereotype.Component
 import org.springframework.web.socket.WebSocketSession
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -25,12 +26,15 @@ class WebSocketSessionManager {
     // Last time each session showed it is alive (registered or answered a ping), epoch millis.
     private val lastSeen = ConcurrentHashMap<String, Long>()
 
+    // When the token a session was opened with runs out. Sessions with no such limit are not in here.
+    private val expiresAt = ConcurrentHashMap<String, Instant>()
+
     companion object {
         const val MAX_CONNECTIONS_PER_USER = 3
         const val MIN_CONNECTION_INTERVAL_MS = 2000L
     }
 
-    fun register(userId: String, session: WebSocketSession): RegistrationResult {
+    fun register(userId: String, session: WebSocketSession, expiresAt: Instant? = null): RegistrationResult {
         val now = System.currentTimeMillis()
         val lastTime = lastConnectionTime.get(userId)
         if (lastTime != null && (now - lastTime) < MIN_CONNECTION_INTERVAL_MS) {
@@ -42,6 +46,7 @@ class WebSocketSessionManager {
             val sessions = current ?: ConcurrentHashMap.newKeySet()
             if (sessions.size < MAX_CONNECTIONS_PER_USER) {
                 lastSeen[session.id] = now
+                if (expiresAt != null) this.expiresAt[session.id] = expiresAt
                 sessionToUser[session.id] = userId // before add: a session closed right after it must be removable
                 sessions.add(session)
                 lastConnectionTime[userId] = now
@@ -59,6 +64,9 @@ class WebSocketSessionManager {
     /** How long [session] has been silent at [now]; 0 for a session that is not registered (any more). */
     fun silentFor(session: WebSocketSession, now: Long): Long = now - (lastSeen[session.id] ?: now)
 
+    fun expiredSessions(now: Instant): List<WebSocketSession> =
+        allSessions().filter { session -> expiresAt[session.id]?.let { it <= now } == true }
+
     // flatMap { it }, not { it.toList() }: toList() on a one-element set calls iterator().next(), which throws if
     // the session is unregistered at that moment.
     fun allSessions(): List<WebSocketSession> = userSessions.values.flatMap { it }
@@ -66,6 +74,7 @@ class WebSocketSessionManager {
     fun unregister(session: WebSocketSession) {
         sendLocks.remove(session.id)
         lastSeen.remove(session.id)
+        expiresAt.remove(session.id)
         val userId = sessionToUser.remove(session.id) ?: return
         userSessions.computeIfPresent(userId) { _, sessions ->
             sessions.remove(session)
@@ -95,6 +104,8 @@ class WebSocketSessionManager {
     }
 
     internal fun sendLockCount(): Int = sendLocks.size
+
+    internal fun expiryCount(): Int = expiresAt.size
 
     fun joinRoom(userId: String, roomId: String) {
         userRooms.computeIfAbsent(userId) { ConcurrentHashMap.newKeySet() }.add(roomId)

@@ -76,9 +76,10 @@ chmod 644 token-private.pem token-public.pem
   # 위의 키 생성 명령을 실행한 뒤
   cd /opt/ssa && IMAGE_TAG=<배포한 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d && docker restart ssa-nginx
   ```
-- **확인.** 앱이 기동하며 서명 방식과 키 id를 남긴다. `alg=EdDSA acceptsHs512=false`여야 한다.
+- **확인.** 두 앱이 기동하며 키 id를 남긴다. SSA는 `alg=EdDSA acceptsHs512=false`여야 하고, SSA의 `kid`가 채팅의 `keyIds`에 있어야 한다. 다르면 로그인은 되는데 채팅만 모두 401이고, 배포 스모크로는 드러나지 않는다.
   ```bash
   docker logs ssa-app 2>&1 | grep token_signing
+  docker logs ssa-geekchat 2>&1 | grep ssa_tokens_
   ```
 
 **토큰 키 교체.** 새 공개키를 먼저 나눠 주고, 서명 키를 바꾸고, 옛 토큰의 수명이 지난 뒤 옛 공개키를 뺀다. 덮어쓸 때는 `cat >`을 쓴다. `mv`로 바꾸면 떠 있는 컨테이너는 옛 파일을 계속 본다.
@@ -88,7 +89,7 @@ cd /opt/ssa/secrets
 openssl genpkey -algorithm ed25519 -out new-private.pem
 openssl pkey -in new-private.pem -pubout -out new-public.pem
 
-# 1) 두 공개키를 모두 받게 한다. verificationKeys=2
+# 1) 두 공개키를 모두 받게 한다. 위의 확인 명령으로 두 앱 모두 키가 둘인지 본 뒤에 2)로 간다
 cat new-public.pem >> token-public.pem
 docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
 # 2) 새 키로 서명한다. kid가 바뀐다
@@ -99,7 +100,11 @@ cat new-public.pem > token-public.pem && rm new-public.pem
 docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
 ```
 
-개인키가 새어 나갔다면 나눠 하지 않는다. 새 키 쌍을 만들고 두 파일을 모두 덮어쓴 뒤 한 번에 재시작한다(개인키와 공개키가 짝이 아니면 앱이 기동하지 않으므로 하나만 바꾸고 재시작하지 않는다). 모두 다시 로그인한다.
+개인키가 새어 나갔다면 나눠 하지 않는다. 새 키 쌍을 만들고 두 파일을 모두 덮어쓴 뒤 한 번에 재시작한다(개인키와 공개키가 짝이 아니면 앱이 기동하지 않으므로 하나만 바꾸고 재시작하지 않는다). 채팅 서버도 기동할 때만 키를 읽으므로 빠뜨리면 새어 나간 키로 만든 토큰을 계속 받는다. 모두 다시 로그인한다.
+
+```bash
+docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
+```
 
 **SELinux (Rocky 기본은 enforcing). 키를 넣은 뒤에 한다.** nginx 설정(`./nginx/...`)과 키 파일(`./secrets/`의 FCM 키와 토큰 키)은 바인드 마운트로 컨테이너에 들어간다. SELinux가 막으면 nginx는 설정을 못 읽어 뜨지 않고, 앱은 위와 같은 이유로 기동하지 못한다. Docker가 SELinux 라벨을 쓰는지는 데몬 설정에 달려 있으므로, 기본값을 가정하지 않고 서버에서 확인한다.
 
@@ -267,6 +272,10 @@ sudo chmod 700 /opt/ssa/secrets
    SELECT tableowner FROM pg_tables WHERE schemaname = 'geekchat' AND tablename = 'users';
    ```
 6. **토큰 키(Ed25519)가 들어간 첫 배포 전에 한 번.** 서버의 `/opt/ssa/secrets/`에 `token-private.pem`과 `token-public.pem`이 파일로 있는지 본다. 없으면 §1대로 만든다. 없이 배포하면 옛 컨테이너가 내려간 뒤 새 앱이 기동하지 못한다. 같은 배포부터 `.env`의 `JWT_SECRET`은 비워 둔다.
+7. **채팅이 SSA 토큰을 받는 첫 배포 직전, 그리고 Web의 채팅 자동 가입(브리지)을 끈 직후에 한 번씩** (SQL Editor, 읽기만). SSA 계정에 연결되지 않은 채팅 사용자 수다. 0이어야 한다. 0이 아니면 그 회원의 첫 SSA 토큰 요청이 username이 빈 새 채팅 사용자를 만들고 이전 방이 보이지 않으므로, 먼저 [계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-2로 연결한다.
+   ```sql
+   SELECT count(*) FROM geekchat.users WHERE account_id IS NULL AND status = 'ACTIVE';
+   ```
 
 ### 병합 후 검증
 
@@ -290,6 +299,10 @@ docker logs ssa-geekchat 2>&1 | grep -iE 'flyway|DbMigrate|DbBaseline'
 # 3) 인증 게이트 (ADR-0005) — 무토큰은 401이어야 한다
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/lectures/search?keyword=test   # 401 기대
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<host>/login                   # 400/401 (게이트 통과 = 공개)
+
+# 3-1) SSA 토큰으로 채팅이 되는지. 스모크는 /chat/health만 본다. 토큰은 로그인 응답의 accessToken을 읽어 변수에 넣는다(명령줄에 쓰지 않는다)
+read -rs TOKEN; printf 'Authorization: Bearer %s' "$TOKEN" | curl -s -w '\n%{http_code}\n' -H @- https://<host>/chat/auth/me   # 200과 내 채팅 id. 401이면 §1의 키 id 확인
+#      WebSocket은 두 앱이 SSA 토큰으로 옮긴 뒤(S4) 채팅 화면에서 메시지를 주고받아 본다
 
 # 4) 구 컨테이너가 정말 사라졌는지 확인 (--remove-orphans가 처리하지만 검증한다)
 docker ps -a --filter name=ssa-course --filter name=ssa-notification --format '{{.Names}}'

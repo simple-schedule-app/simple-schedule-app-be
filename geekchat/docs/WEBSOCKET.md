@@ -9,7 +9,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 ```
 
 - **URL**: `/ws`
-- **인증**: query string `?token=<accessToken>`
+- **인증**: query string `?token=<accessToken>`. SSA 로그인 토큰과 GeekChat 토큰을 모두 받는다(`API.md` Conventions)
 - **Subprotocol**: 없음
 
 연결 시 서버가:
@@ -21,6 +21,10 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 연결된 동안 서버는 25초마다 WebSocket ping 프레임을 보낸다. 브라우저와 OkHttp는 pong으로 자동 응답하므로 클라이언트 코드는 필요 없다.
 60초 넘게 pong이 없으면 다음 ping 차례에 서버가 `4500`(SESSION_NOT_RELIABLE)으로 닫는다(5절. 마지막 pong부터 길어야 약 85초). 네트워크가 끊긴 연결이 열린 것처럼 남지 않게 하려는 것이고,
 클라이언트는 이 종료를 일반 끊김처럼 재연결하면 된다. 클라이언트가 보낸 메시지는 생존 신호로 세지 않는다.
+
+**토큰 만료.** SSA 토큰으로 연 연결은 그 토큰이 만료되면(길어야 10초 뒤) 서버가 `TOKEN_EXPIRED` 오류 프레임을 보내고 `1008`로 닫는다.
+만료된 토큰으로 연결했을 때와 같은 모양이다. SSA 토큰은 갱신 수단이 없으므로 클라이언트는 다시 로그인하게 한다. 같은 토큰으로 재연결하지 않는다.
+GeekChat 토큰으로 연 연결은 만료되어도 닫지 않는다(지금까지와 같다).
 
 ## 2. 메시지 envelope 형식
 
@@ -154,8 +158,8 @@ DB 저장 없음. 보낸 사람이 그 방의 멤버일 때만(멤버십 조회 
 | code | 의미 |
 |---|---|
 | `NO_TOKEN` | 토큰 없이 연결 시도 |
-| `TOKEN_EXPIRED` | JWT 만료 |
-| `INVALID_TOKEN` | JWT 변조/잘못됨 |
+| `TOKEN_EXPIRED` | 만료된 토큰으로 연결했거나, 연결한 SSA 토큰이 만료됨 |
+| `INVALID_TOKEN` | JWT 변조/잘못됨, 탈퇴한 채팅 사용자의 SSA 토큰 |
 | `RATE_LIMITED` | 재연결 너무 빠름 (2초 미만) |
 | `MAX_CONNECTIONS` | 동시 연결 4개 시도 (3 초과) |
 | `AUTH_ERROR` | 기타 인증 실패 |
@@ -170,7 +174,7 @@ DB 저장 없음. 보낸 사람이 그 방의 멤버일 때만(멤버십 조회 
 | Close Code | 사유 |
 |---|---|
 | `1000` (NORMAL) | 클라이언트 정상 종료 |
-| `1008` (POLICY_VIOLATION) | 인증/Rate Limit/Max Connections |
+| `1008` (POLICY_VIOLATION) | 인증 실패, SSA 토큰 만료, Rate Limit, Max Connections. 직전의 `error` 프레임 `code`로 구분한다 |
 | `1003` (NOT_ACCEPTABLE) | 바이너리 메시지. 지원하지 않는다(8,192바이트를 넘으면 `1009`) |
 | `1009` (TOO_BIG) | 텍스트 메시지 하나(JSON 전체, 여러 프레임으로 나뉘면 합친 길이)가 32,768자를 넘음(`application.yml`의 `textBufferSize`). `error` 프레임 없이 닫힌다. 본문 상한을 지키면 이스케이프로 늘어나도 여기에 닿지 않는다 |
 | `1011` (SERVER_ERROR) | 서버 내부 오류 |
@@ -185,8 +189,9 @@ class ChatWebSocketClient {
     this.ws.onopen = () => { this.backoff = 0 }
     this.ws.onclose = (e) => {
       if (e.code === 1008) {
-        // POLICY_VIOLATION: 재시도 의미 없음. 토큰 refresh 후 시도
-        this.refreshTokenAndReconnect()
+        // POLICY_VIOLATION: 같은 토큰으로 바로 다시 연결해도 같은 결과다. 직전 error 프레임의 code를 본다
+        if (this.lastErrorCode === 'RATE_LIMITED') { setTimeout(() => this.connect(), 3000); return }
+        this.onTokenRejected() // SSA 토큰이면 다시 로그인, GeekChat 토큰이면 refresh 후 재연결
         return
       }
       // 지수 백오프, max 30s
@@ -198,7 +203,7 @@ class ChatWebSocketClient {
 }
 ```
 
-- 토큰 만료 시: REST `/auth/refresh` → 새 token으로 재연결
+- 토큰 만료 시: GeekChat 토큰은 REST `/auth/refresh` → 새 token으로 재연결. SSA 토큰은 다시 로그인
 - POLICY_VIOLATION 즉시 재시도 금지 (rate limit 더 악화됨)
 - 재연결 직후 cursor 기반 메시지 폴백 fetch (`GET /api/rooms/:id/messages?direction=forward&cursor=lastSeen`)
 
@@ -207,6 +212,7 @@ class ChatWebSocketClient {
 - 핸들러: `adapter/in/websocket/ChatWebSocketHandler.kt`
 - 세션 관리: `adapter/in/websocket/WebSocketSessionManager.kt`
 - 하트비트(ping, 무응답 세션 종료): `websocket/` 모듈의 `infrastructure/WebSocketHeartbeat.kt`
+- 토큰이 만료된 세션 종료: `websocket/` 모듈의 `presentation/ExpiredSessionCloser.kt`
 - 핸들러 예외 처리(토큰을 뺀 로그, 1011 종료): `websocket/` 모듈의 `infrastructure/TokenFreeErrorLogDecorator.kt`
 - 브로드캐스트 어댑터: `adapter/in/websocket/WebSocketBroadcasterAdapter.kt`
 - 도메인 이벤트 → WS 변환: `adapter/in/websocket/ChatEventListener.kt`

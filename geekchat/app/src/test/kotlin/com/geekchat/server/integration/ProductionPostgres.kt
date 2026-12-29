@@ -2,6 +2,7 @@ package com.geekchat.server.integration
 
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.testcontainers.postgresql.PostgreSQLContainer
+import java.util.concurrent.TimeUnit
 
 /** What production sets for application.yml: environment variables only, no profile. Here they point at [postgres]. */
 fun productionEnvironment(postgres: PostgreSQLContainer): Map<String, Any> = mapOf(
@@ -19,3 +20,19 @@ fun DynamicPropertyRegistry.useAsProduction(postgres: PostgreSQLContainer) =
 
 fun PostgreSQLContainer.execute(vararg statements: String) =
     createConnection("").use { connection -> connection.createStatement().use { s -> statements.forEach { s.execute(it) } } }
+
+/** Returns once some session waits for a lock another one holds. */
+fun PostgreSQLContainer.awaitWaitingForLock() {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+    // Its own connection: inside a transaction PostgreSQL keeps showing the sessions of the first look.
+    createConnection("").use { connection ->
+        while (true) {
+            val waiting = connection.createStatement().use { statement ->
+                statement.executeQuery("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'").apply { next() }.getInt(1)
+            }
+            if (waiting > 0) return
+            check(System.nanoTime() < deadline) { "no session is waiting for a lock" }
+            Thread.sleep(20)
+        }
+    }
+}
