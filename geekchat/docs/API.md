@@ -5,7 +5,12 @@
 ## Conventions
 
 - **Base URL**: `https://api.<domain>` (production), `http://localhost:8080` (local)
-- **Auth**: `Authorization: Bearer <accessToken>`
+- **Auth**: `Authorization: Bearer <accessToken>`. 두 종류를 받는다.
+  - **SSA 로그인 토큰**: SSA의 `POST /login`이나 가입 응답의 `accessToken`을 그대로 쓴다. 채팅에 따로 가입하거나 로그인하지 않는다.
+    처음 온 회원이면 첫 요청이 채팅 사용자를 만든다. 닉네임과 username의 초기값은 SSA 로그인 아이디이고, 다른 채팅 사용자가
+    그 username을 이미 쓰거나 채팅의 username 규칙에 맞지 않으면 username만 `null`로 만든다.
+    채팅에서 탈퇴한 사용자는 401이고, 응답만으로는 만료와 구분되지 않는다. 다시 로그인해도 풀리지 않는다.
+  - **GeekChat 토큰**(1절의 가입과 로그인이 발급): 두 앱이 SSA 토큰으로 옮긴 뒤 없앤다.
 - **Content-Type**: `application/json`
 - **Error 응답**:
   ```json
@@ -49,6 +54,8 @@
 - **Request**: 빈 바디
 - **Response 200**: `{ "success": true }`
 - **효과**: User.status=WITHDRAWN, nickname=`deleted_user_<7hex>`(닉네임 컬럼 길이 20자), email/profileImageUrl null, 모든 UserProvider/RefreshToken hard delete. 메시지/방은 그대로.
+- **SSA 토큰으로 부르면**: 그 SSA 계정은 채팅을 다시 쓸 수 없다(이후 채팅 요청은 401, WebSocket은 `INVALID_TOKEN`). SSA 계정은 그대로 남는다.
+  두 앱은 이 API를 부르지 않으며, 계정 병합 S5에서 닫는다.
 
 ### 1.4 [OAUTH] GET /auth/google / GET /auth/naver
 OAuth 시작.
@@ -100,6 +107,7 @@ OAuth 후 닉네임 입력 완료.
   ```json
   { "id": "uuid", "nickname": "Alice", "username": "alice", "profileImageUrl": null }
   ```
+  - `id`는 채팅 사용자 id다. SSA의 `memberId`와 다르다. 메시지의 `senderId`와 비교할 때 이 값을 쓴다.
 - **Errors**: 401
 
 ### 1.11 [DEV] GET /auth/dev-login?name=X

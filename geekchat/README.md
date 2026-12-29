@@ -98,6 +98,7 @@ com.geekchat.server/
 | Variable | Required | Description |
 |---|---|---|
 | `JWT_SECRET` | **Yes (prod)** | ≥ 32 bytes. 미설정 시 prod 부팅 실패(fail-fast). local/test는 프로필이 자체 제공 |
+| `SSA_PUBLIC_KEYS_PATH` | prod | SSA 로그인 토큰을 검증할 공개키 PEM 파일. 비우면 SSA 토큰을 거부한다. 로컬에서 쓰려면 SSA와 같은 키 쌍을 만들어 양쪽에 준다(`deploy/README.md` §1) |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | prod | DB 접속 정보 |
 | `FRONTEND_URL` | No | CORS origin (default: http://localhost:3000) |
 | `FRONTEND_ORIGIN_PATTERNS` | No | 추가 CORS 패턴 (CSV, default: https://*.vercel.app) |

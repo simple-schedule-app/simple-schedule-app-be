@@ -32,7 +32,9 @@ CREATE TABLE users (
   username        VARCHAR(20)            NULL UNIQUE,
   email           VARCHAR(255)           NULL,
   profile_image_url VARCHAR(1024)        NULL,
-  password_hash   VARCHAR(255)           NULL,        -- BCrypt; OAuth-only 유저는 NULL
+  password_hash   VARCHAR(255)           NULL,        -- BCrypt; OAuth-only 유저와 SSA 계정의 유저는 NULL
+  account_id      BIGINT                 NULL UNIQUE, -- SSA 계정(ssa.account.id). GeekChat 자체 가입자는 NULL
+  role            VARCHAR(20)   NOT NULL DEFAULT 'USER',    -- USER | ADMIN. SSA 토큰의 role이 아니라 이 값이 권한이다
   status          VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE | WITHDRAWN
   created_at      DATETIME(6)   NOT NULL,
   updated_at      DATETIME(6)   NOT NULL,

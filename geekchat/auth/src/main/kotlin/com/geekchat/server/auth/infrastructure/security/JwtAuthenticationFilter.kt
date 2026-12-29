@@ -11,7 +11,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 
 @Component
 class JwtAuthenticationFilter(
-    private val jwtTokenProvider: JwtTokenProvider,
+    private val accessTokenAuthenticator: AccessTokenAuthenticator,
 ) : OncePerRequestFilter() {
 
     override fun doFilterInternal(
@@ -20,7 +20,7 @@ class JwtAuthenticationFilter(
         filterChain: FilterChain,
     ) {
         extractToken(request)?.let { token ->
-            jwtTokenProvider.validateToken(token).fold(
+            accessTokenAuthenticator.authenticate(token).fold(
                 onLeft = { /* invalid token — continue without auth */ },
                 onRight = { principal ->
                     val authorities = listOf(SimpleGrantedAuthority("ROLE_${principal.role}"))

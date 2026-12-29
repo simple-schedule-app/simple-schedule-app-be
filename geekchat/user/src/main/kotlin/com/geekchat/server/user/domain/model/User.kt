@@ -14,6 +14,8 @@ data class User(
     val createdAt: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now(),
     val deletedAt: Instant? = null,
+    /** The SSA account this user belongs to (`ssa.account.id`). At most one user per account. */
+    val accountId: Long? = null,
 ) {
     companion object {
         const val MAX_NICKNAME_LENGTH = 20

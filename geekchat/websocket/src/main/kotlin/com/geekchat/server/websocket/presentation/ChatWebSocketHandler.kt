@@ -6,7 +6,7 @@ import tools.jackson.databind.ObjectMapper
 import com.geekchat.server.room.domain.repository.ChatRoomMemberRepository
 import com.geekchat.server.chat.application.service.MessageService
 import com.geekchat.server.common.error.Either
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
+import com.geekchat.server.auth.infrastructure.security.AccessTokenAuthenticator
 import com.geekchat.server.websocket.infrastructure.WebSocketBroadcasterAdapter
 import com.geekchat.server.websocket.infrastructure.WebSocketSessionManager
 import org.slf4j.LoggerFactory
@@ -21,7 +21,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler
 @Component
 class ChatWebSocketHandler(
     private val objectMapper: ObjectMapper,
-    private val jwtTokenProvider: JwtTokenProvider,
+    private val accessTokenAuthenticator: AccessTokenAuthenticator,
     private val sessionManager: WebSocketSessionManager,
     private val broadcaster: WebSocketBroadcasterAdapter,
     private val messageService: MessageService,
@@ -41,7 +41,7 @@ class ChatWebSocketHandler(
             return
         }
 
-        val tokenResult = jwtTokenProvider.validateToken(token)
+        val tokenResult = accessTokenAuthenticator.authenticate(token)
         if (tokenResult.isLeft) {
             val error = (tokenResult as Either.Left).value
             val code = when {
@@ -52,9 +52,10 @@ class ChatWebSocketHandler(
             session.close(CloseStatus.POLICY_VIOLATION)
             return
         }
-        val userId = tokenResult.getOrNull()!!.userId
+        val user = tokenResult.getOrNull()!!
+        val userId = user.userId
 
-        when (sessionManager.register(userId, session)) {
+        when (sessionManager.register(userId, session, user.expiresAt)) {
             WebSocketSessionManager.RegistrationResult.RateLimited -> {
                 sendError(session, "RATE_LIMITED", "Reconnecting too fast")
                 session.close(CloseStatus.POLICY_VIOLATION)

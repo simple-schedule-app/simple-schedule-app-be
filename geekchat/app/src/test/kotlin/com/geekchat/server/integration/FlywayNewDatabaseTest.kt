@@ -39,9 +39,6 @@ class FlywayNewDatabaseTest {
         fun emptySchema() {
             postgres.execute("CREATE SCHEMA geekchat")
         }
-
-        /** In the migrations but not in the entities yet; the merge steps that follow map it. */
-        const val NOT_MAPPED_YET = "account_id"
     }
 
     @Autowired lateinit var jdbc: JdbcTemplate
@@ -68,7 +65,7 @@ class FlywayNewDatabaseTest {
 
         val expected = describe("from_entities")
         assertTrue(expected.size > 50, "the entities created nothing to compare with: $expected")
-        assertEquals(expected.joinToString("\n"), describe("geekchat").filterNot { NOT_MAPPED_YET in it }.joinToString("\n"))
+        assertEquals(expected.joinToString("\n"), describe("geekchat").joinToString("\n"))
     }
 
     /** Columns, constraints and indexes, one line each and sorted. Generated constraint names are left out: they differ. */

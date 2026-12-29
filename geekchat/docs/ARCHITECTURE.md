@@ -101,7 +101,19 @@ service.action()                    ChatEventListener
 - `MessageExpired` — 메시지 hard delete 후 → `message_expired`
 - `UserConnected` / `UserDisconnected` — 향후 presence 기능용 (현재 listener 없음)
 
-## 5. 인증 플로우 (계획 — 트랙 B 완료 후)
+## 5. 인증 플로우
+
+### 5.0 SSA 로그인 토큰 (계정 병합 S3)
+```
+SSA POST /login → accessToken (Ed25519 서명, sub = ssa.account.id, username, iss = ssa, 24h)
+
+채팅 REST / WebSocket + 그 토큰
+  ↓ AccessTokenAuthenticator → SsaTokenVerifier: 공개키(kid로 고름), iss, exp 확인
+  ↓ AccountUserService: users.account_id = sub 로 조회, 없으면 INSERT ... ON CONFLICT DO NOTHING
+  ↓ status == ACTIVE 확인, 역할은 users.role
+  → principal = users.id
+```
+이 서버에는 공개키만 있어 SSA 토큰을 만들 수 없다. 아래 5.1과 5.2의 자체 토큰은 S5에서 없앤다.
 
 ### 5.1 일반 로그인
 ```
@@ -151,6 +163,7 @@ GET /auth/google                 → 302 to https://accounts.google.com/...
 - `sessionToUser: sessionId → userId`
 - `userRooms: userId → Set<roomId>` (브로드캐스트 라우팅용)
 - `lastConnectionTime: userId → ms` (재연결 rate limit, 2초)
+- `expiresAt: sessionId → Instant` (SSA 토큰으로 연 세션만. `ExpiredSessionCloser`가 10초마다 지난 것을 닫는다)
 
 연결 시: JWT 검증 → 등록 → `chatRoomMemberRepository.findAllByUserId()`로 모든 방 자동 join.
 

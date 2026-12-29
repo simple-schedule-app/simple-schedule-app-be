@@ -88,6 +88,8 @@ services:
       # 스키마는 geekchat의 Flyway가 만들고 바꾼다. 새 환경에서도 validate로 둔다
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${GEEKCHAT_DDL_AUTO:-validate}
       JWT_SECRET: ${GEEKCHAT_JWT_SECRET}
+      # SSA가 서명한 토큰을 검증할 공개키. 개인키는 이 컨테이너에 두지 않는다
+      SSA_PUBLIC_KEYS_PATH: /app/config/token-public.pem
       FRONTEND_URL: ${GEEKCHAT_FRONTEND_URL:-http://localhost:3000}
       # 추가 허용 origin (CSV). FRONTEND_URL은 단일값이라 로컬 개발·프리뷰 도메인을
       # 동시에 못 담는다. app.frontend-origin-patterns에 바인딩되어 REST CORS와
@@ -101,6 +103,8 @@ services:
       AI_CHAT_PROVIDER: ${AI_CHAT_PROVIDER:-anthropic}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       JAVA_OPTS: "-XX:+UseG1GC -XX:MaxRAMPercentage=60.0 -XX:MaxMetaspaceSize=192m"
+    volumes:
+      - ./secrets/token-public.pem:/app/config/token-public.pem:ro
     networks: [app_network]
     mem_limit: 1024m
     healthcheck:

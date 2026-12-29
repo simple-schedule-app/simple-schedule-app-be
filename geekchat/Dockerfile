@@ -47,7 +47,7 @@ EXPOSE 8080
 
 # Run as an unprivileged user. Numeric (nobody:nogroup) so the runtime stage needs no RUN step, which would run
 # under QEMU in the multi-arch build. The app only reads app.jar (root-owned, world-readable), writes temp files
-# to /tmp, and listens on an unprivileged port; the prod compose mounts no volumes for it.
+# to /tmp, and listens on an unprivileged port. The prod compose mounts one file, SSA's public key (read-only, 644).
 USER 65534:65534
 
 # java must be PID 1 so `docker stop` (SIGTERM) reaches the JVM. Alpine's busybox sh already execs a lone `-c`
