@@ -136,6 +136,7 @@ class MessageLengthIntegrationTest {
     @Test
     fun `a text past the server's limit still closes the connection with 1009 and no answer`() {
         val (client, roomId) = connectInRoom("LenFrame")
+        assertEquals("connected", client.frames.poll(5, TimeUnit.SECONDS)?.let { objectMapper.readTree(it).get("type").asText() })
 
         client.session.sendMessage(TextMessage(frame(roomId, "cid", "a".repeat(frameLimit + 1))))
 

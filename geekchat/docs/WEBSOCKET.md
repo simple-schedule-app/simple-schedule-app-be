@@ -17,6 +17,9 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 2. Rate limit (재연결 2초 미만 → `RATE_LIMITED`로 거부)
 3. Max 3 connections per user 검증
 4. 사용자의 모든 방에 자동 join
+5. `connected` 프레임 발송(4.10). 4번까지 끝났다는 신호다
+
+소켓이 열린 것(`onopen`)은 1번보다 앞이다. 열린 뒤에도 거절될 수 있고, 4번이 끝나기 전의 이벤트는 오지 않을 수 있다.
 
 연결된 동안 서버는 25초마다 WebSocket ping 프레임을 보낸다. 브라우저와 OkHttp는 pong으로 자동 응답하므로 클라이언트 코드는 필요 없다.
 60초 넘게 pong이 없으면 다음 ping 차례에 서버가 `4500`(SESSION_NOT_RELIABLE)으로 닫는다(5절. 마지막 pong부터 길어야 약 85초). 네트워크가 끊긴 연결이 열린 것처럼 남지 않게 하려는 것이고,
@@ -169,6 +172,16 @@ DB 저장 없음. 보낸 사람이 그 방의 멤버일 때만(멤버십 조회 
 | `INVALID_DATA` | 필수 필드 누락 |
 | `SEND_FAILED` | sendMessage 비즈니스 로직 실패 |
 
+### 4.10 connected
+```json
+{ "type": "connected", "data": {} }
+```
+연결마다 한 번, 그 연결에만. 토큰과 연결 수 검사를 통과하고 사용자의 모든 방에 들어간 뒤에 보낸다. 거절된 연결에는 `error`만 가고, 방을 읽다가 서버 오류가 나면 `error`도 없이 `1011`로 닫힌다. 두 경우 모두 이 프레임은 가지 않는다.
+- 이 프레임을 받은 뒤에 REST로 다시 조회하면 그 사이의 메시지를 놓치지 않는다. 받은 뒤에 저장된 메시지는 이벤트로 오고, 그 전에 저장된 메시지는 조회에 나온다. 첫 연결과 재연결 모두 같다. 조회 방법은 6절을 따른다
+- 같은 메시지가 이벤트와 조회 양쪽으로 올 수 있으니 `id`로 합친다. 조회 응답을 기다리는 사이에 온 `message_burned`와 `message_expired`도 응답에 적용해야 지운 메시지가 되살아나지 않는다
+- 항상 첫 프레임인 것은 아니다. 방에 들어가는 중에 온 다른 이벤트가 먼저 올 수 있으므로, 이 프레임 전에 온 이벤트도 버리지 않는다
+- 이 프레임을 보내지 않는 이전 서버도 있다. 클라이언트는 기다리는 시간에 상한을 두고, 넘으면 연결된 것으로 보고 조회한다. 그 뒤에 이 프레임이 늦게 오면 한 번 더 조회한다
+
 ## 5. 연결 종료 코드
 
 | Close Code | 사유 |
@@ -186,8 +199,10 @@ DB 저장 없음. 보낸 사람이 그 방의 멤버일 때만(멤버십 조회 
 class ChatWebSocketClient {
   connect() {
     this.ws = new WebSocket(this.urlWithToken())
-    this.ws.onopen = () => { this.backoff = 0 }
+    // connected를 보내지 않는 서버를 위한 상한. 늦게 온 connected도 ready()를 다시 부른다
+    this.ws.onopen = () => { this.readyTimer = setTimeout(() => this.ready(), 3000) }
     this.ws.onclose = (e) => {
+      clearTimeout(this.readyTimer)
       if (e.code === 1008) {
         // POLICY_VIOLATION: 같은 토큰으로 바로 다시 연결해도 같은 결과다. 직전 error 프레임의 code를 본다
         if (this.lastErrorCode === 'RATE_LIMITED') { setTimeout(() => this.connect(), 3000); return }
@@ -198,14 +213,21 @@ class ChatWebSocketClient {
       this.backoff = Math.min((this.backoff || 1000) * 2, 30000)
       setTimeout(() => this.connect(), this.backoff)
     }
-    this.ws.onmessage = (e) => this.handle(JSON.parse(e.data))
+    this.ws.onmessage = (e) => {
+      const frame = JSON.parse(e.data)
+      if (frame.type === 'connected') { clearTimeout(this.readyTimer); this.ready() }
+      this.handle(frame)
+    }
   }
+  // onopen에서 바로 부르지 않는다. 열린 뒤에 거절되는 연결도 있다
+  ready() { this.backoff = 0; this.refetch() }
 }
 ```
 
 - 토큰 만료 시: GeekChat 토큰은 REST `/auth/refresh` → 새 token으로 재연결. SSA 토큰은 다시 로그인
 - POLICY_VIOLATION 즉시 재시도 금지 (rate limit 더 악화됨)
-- 재연결 직후 cursor 기반 메시지 폴백 fetch (`GET /api/rooms/:id/messages?direction=forward&cursor=lastSeen`)
+- `connected`를 받은 직후 방 목록(`GET /api/rooms`)과 보고 있는 방의 최신 메시지(`GET /api/rooms/:id/messages`)를 커서 없이 다시 조회하고 `id`로 합친다
+- 끊긴 동안의 메시지를 `direction=forward&cursor=`로 이어 받으려면 커서를 **끊기기 전** 값으로 고정한다. 새 연결의 이벤트로 커서를 옮기면 그 앞의 메시지를 건너뛴다. 시각이 겹친 메시지를 위해 커서를 몇 초 앞으로 당기고, 결과가 `limit`보다 적을 때까지 반복한다
 
 ## 7. 구현 위치
 
