@@ -257,7 +257,7 @@ ORDER BY 1;
 | `GET /auth/me` | 남김. 두 앱이 내 id와 닉네임을 여기서 읽는다(Web `lib/api/chat-auth.ts:37-39`, Android `ChatApi.kt:27`). 이름 정리는 나중 |
 | `/api/**`, `/ws` | 남김. 인증만 SSA 토큰으로 바뀐다 |
 | 테이블 `refresh_token`, `user_provider` | 코드에서 쓰지 않게 하고, 삭제는 되돌릴 수 없으므로 마지막 단계에서 별도 승인 |
-| 환경변수 `GEEKCHAT_JWT_SECRET` | 옛 토큰 수용을 닫은 뒤 제거. M2(b)면 SSA `JWT_SECRET`도 새 키로 바뀐다 |
+| 환경변수 `GEEKCHAT_JWT_SECRET` | 옛 토큰 수용을 닫은 뒤 제거. SSA의 `JWT_SECRET`은 S3부터 서명에 쓰지 않는다. 옛 토큰의 검증용으로만 남고, 새 서버에서는 비워 둔다 |
 
 ### M12. 기존 테스트 수정 승인 요청
 
@@ -314,9 +314,9 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | S0 | 오너: §7 결정, M9 건수 SQL, 전환기 0 조건 확인 | 결과 표 | 없음 |
 | S1 | (2026-12-28 구현) geekchat Flyway 도입(M10(B), 기준선은 운영 구조 조회로), `users.account_id` UNIQUE 인덱스(M8-1) | 기준선 비교, Postgres 컨테이너 마이그레이션 테스트 | 이전 이미지(Flyway가 없어 제약이 있어도 뜬다). 제약은 `DROP CONSTRAINT`(V2 머리말) |
 | S2 | (2026-12-29 운영에서 실행) 오너 런북: 브리지 후보 연결 1건, GeekChat 전용 계정 은퇴 4건(M9). 미연결이 0건이라 멱등 백필 마이그레이션(M8-3)은 만들지 않았다. S3 배포 직전에 미연결 건수를 다시 세고, 0이 아니면 4-2부터 다시 한다 | 미연결 0건(연결 후보를 남겼다면 그 수만큼) | 런북에 되돌리기 SQL을 함께 둔다(CONFIRMED → PENDING, `account_id` NULL) |
-| S3 | SSA: 새 키와 클레임으로 발급, 옛 HS512 토큰도 24시간 동안 검증. geekchat: SSA 토큰 검증(M2, M3), JIT(M6), DB 역할(M7), WS 만료 종료(M5), 옛 GeekChat 토큰도 계속 수용. nginx 로그(M5(a)) | §5 테스트. 배포 스모크는 `/chat/health`만 보므로 SSA 토큰으로 채팅 API와 WS를 한 번씩 부르는 손검증을 더한다 | 이전 이미지. 새 키로 발급된 토큰은 무효가 되므로 재로그인 |
+| S3 | SSA(2026-12-29 구현): 새 키와 클레임으로 발급, 옛 HS512 토큰은 `JWT_SECRET`이 설정된 동안만 검증(옛 서버가 내려가 살아 있는 토큰이 없으므로 비워 둔다). geekchat: SSA 토큰 검증(M2, M3), JIT(M6), DB 역할(M7), WS 만료 종료(M5), 옛 GeekChat 토큰도 계속 수용. nginx 로그(M5(a)) | §5 테스트. 배포 스모크는 `/chat/health`만 보므로 SSA 토큰으로 채팅 API와 WS를 한 번씩 부르는 손검증을 더한다 | 이전 이미지. SSA는 `.env`의 `JWT_SECRET`을 먼저 채워야 기동한다. 새 키로 발급된 토큰은 무효가 되므로 재로그인 |
 | S4 | Web, Android가 SSA 토큰으로 전환 | 두 앱의 채팅 스모크(방 목록, 메시지 송수신, WS 재연결) | 각 앱 이전 빌드. S3가 옛 토큰을 계속 받으므로 안전 |
-| S5 | geekchat 인증 경로와 옛 토큰 수용을 닫는다(M11), 테스트 하네스 교체(M12) | 옛 토큰 401, 닫은 경로 404 | 이전 이미지 |
+| S5 | geekchat 인증 경로와 옛 토큰 수용을 닫는다(M11), 테스트 하네스 교체(M12) | 옛 토큰 401, 닫은 경로 404, SSA 기동 로그가 `acceptsHs512=false` | 이전 이미지 |
 | S6 | 별도 승인: `users.account_id` NOT NULL, `refresh_token`, `user_provider` 삭제, 옛 환경변수 제거 | 고아 0, 미연결 0 | NOT NULL은 되돌릴 수 있으나 테이블 삭제는 되돌릴 수 없다. 삭제 전 백업 |
 | 별도 계획 | M4(b) refresh와 15분 access, 필요하면 M5(b). **M4(a)(24시간)를 고르면 이 계획과 구현이 공개(도메인, 터널) 앞의 관문이다** | 그 계획에서 | 그 계획에서 |
 

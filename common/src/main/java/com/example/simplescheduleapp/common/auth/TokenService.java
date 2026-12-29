@@ -4,6 +4,7 @@ import com.example.simplescheduleapp.common.exception.ApplicationException;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -22,6 +23,7 @@ import java.util.Map;
  * <p>키 파일이 설정되면 Ed25519로 발급한다. 그때 {@code secretKey}(HS512)는 전환 전에 발급한 토큰을 검증하는 데만
  * 쓰고, 설정에서 비우면 옛 토큰을 거부한다. 키 파일이 없으면(로컬과 테스트) HS512로 발급한다.
  */
+@Slf4j
 @Component
 public class TokenService {
 
@@ -60,6 +62,9 @@ public class TokenService {
                 : readSecretKey(tokenProperty.secretKey());
         this.parser = Jwts.parser().keyLocator(this::verificationKey).build();
         this.accessTokenExpirationMillis = tokenProperty.accessTokenExpirationMillis();
+        // 배포와 키 교체 뒤에 어떤 키로 서명하는지 확인하는 줄이다(deploy/README.md §1). 키 id는 공개값이다.
+        log.info("token_signing alg={} kid={} verificationKeys={} acceptsHs512={}",
+                hasPrivateKey ? "EdDSA" : "HS512", signingKeyId, verificationKeys.size(), secretKey != null);
     }
 
     private static SecretKey readSecretKey(String value) {

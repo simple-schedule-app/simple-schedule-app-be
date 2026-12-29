@@ -13,7 +13,7 @@
 |---|---|---|
 | WireGuard 개인키/PSK (개인 노트북용) | 채팅에 노출됨 | 서버 관리자(DokaDev)에게 요청해 **피어 재발급**. CI용 피어는 별도로 신규 발급 |
 | SSH 비밀번호 (`1234`) | 채팅에 노출됨 | 비밀번호 로그인 비활성화, **ed25519 키 인증 전환**, `PasswordAuthentication no` |
-| JWT 시크릿 (`application-common-local.yml`) | git 히스토리에 커밋됨 | 운영용 신규 발급(`openssl rand -base64 64 \| tr '+/' '-_' \| tr -d '=\n'`. base64url이고 디코딩 64바이트 이상이어야 앱이 기동한다), 로컬용도 교체 권장 |
+| JWT 시크릿 (`application-common-local.yml`) | git 히스토리에 커밋됨 | 운영에 쓰지 않는다. 운영은 서버에서 만든 Ed25519 키 파일로 서명한다(§1). 로컬용도 교체 권장 |
 | DB root/1234 | git 히스토리에 커밋됨 | 운영은 `.env`의 앱 전용 계정 + 강력한 비밀번호 |
 | FCM 서비스 계정 JSON | 로컬에만 존재(커밋 안 됨, gitignore 처리됨) | Firebase 콘솔에서 키 로테이션 후 서버 `/opt/ssa/secrets/`에만 배치 |
 
@@ -68,9 +68,38 @@ chmod 644 token-private.pem token-public.pem
 ```
 
 - 권한이 644인 이유와 지키는 방법은 FCM 키와 같다.
-- **첫 배포 전에 만든다.** 파일이 없으면 Docker가 그 이름의 빈 폴더를 만들어 마운트하고, 앱은 `토큰 키 파일을 읽지 못했다`를 남기고 기동하지 않는다. 이때는 폴더를 지우고(`rmdir`) 키를 만든 뒤 컨테이너를 다시 만든다.
 - 개인키(`token-private.pem`)는 `ssa-app`만 읽는다. 다른 컨테이너에 마운트하지 않는다. 새어 나가면 누구나 아무 회원의 토큰을 만들 수 있으므로 바로 교체한다.
-- **교체 순서.** 새 키 쌍을 다른 이름으로 만들고, 새 공개키를 `token-public.pem` 끝에 이어 붙인다(`cat new-public.pem >> token-public.pem`). 공개키를 읽는 컨테이너를 모두 재시작한 다음, 새 개인키의 내용을 `token-private.pem`에 덮어쓰고(`cat new-private.pem > token-private.pem`. `mv`로 바꾸면 이미 떠 있는 컨테이너는 옛 파일을 계속 본다) `ssa-app`을 재시작한다. 옛 토큰의 수명(24시간)이 지나면 옛 공개키를 지우고 다시 재시작한다. 개인키가 새어 나갔다면 기다리지 않고 옛 공개키를 바로 지운다(모두 다시 로그인한다).
+- **첫 배포 전에 만든다.** 파일이 없으면 Docker가 그 이름의 빈 폴더를 만들어 마운트하고, 앱은 `토큰 키 파일을 읽지 못했다`를 남기고 재시작을 반복한다. 이때는 컨테이너부터 지운다. 재시작이 폴더를 다시 만들고, 폴더로 만든 컨테이너에는 파일을 마운트할 수 없기 때문이다.
+  ```bash
+  docker rm -f ssa-app ssa-geekchat
+  rmdir /opt/ssa/secrets/token-*.pem      # 빈 폴더만 지운다
+  # 위의 키 생성 명령을 실행한 뒤
+  cd /opt/ssa && IMAGE_TAG=<배포한 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d && docker restart ssa-nginx
+  ```
+- **확인.** 앱이 기동하며 서명 방식과 키 id를 남긴다. `alg=EdDSA acceptsHs512=false`여야 한다.
+  ```bash
+  docker logs ssa-app 2>&1 | grep token_signing
+  ```
+
+**토큰 키 교체.** 새 공개키를 먼저 나눠 주고, 서명 키를 바꾸고, 옛 토큰의 수명이 지난 뒤 옛 공개키를 뺀다. 덮어쓸 때는 `cat >`을 쓴다. `mv`로 바꾸면 떠 있는 컨테이너는 옛 파일을 계속 본다.
+
+```bash
+cd /opt/ssa/secrets
+openssl genpkey -algorithm ed25519 -out new-private.pem
+openssl pkey -in new-private.pem -pubout -out new-public.pem
+
+# 1) 두 공개키를 모두 받게 한다. verificationKeys=2
+cat new-public.pem >> token-public.pem
+docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
+# 2) 새 키로 서명한다. kid가 바뀐다
+cat new-private.pem > token-private.pem && rm new-private.pem
+docker restart ssa-app && docker restart ssa-nginx
+# 3) 24시간 뒤 옛 공개키를 뺀다. verificationKeys=1
+cat new-public.pem > token-public.pem && rm new-public.pem
+docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
+```
+
+개인키가 새어 나갔다면 나눠 하지 않는다. 새 키 쌍을 만들고 두 파일을 모두 덮어쓴 뒤 한 번에 재시작한다(개인키와 공개키가 짝이 아니면 앱이 기동하지 않으므로 하나만 바꾸고 재시작하지 않는다). 모두 다시 로그인한다.
 
 **SELinux (Rocky 기본은 enforcing). 키를 넣은 뒤에 한다.** nginx 설정(`./nginx/...`)과 키 파일(`./secrets/`의 FCM 키와 토큰 키)은 바인드 마운트로 컨테이너에 들어간다. SELinux가 막으면 nginx는 설정을 못 읽어 뜨지 않고, 앱은 위와 같은 이유로 기동하지 못한다. Docker가 SELinux 라벨을 쓰는지는 데몬 설정에 달려 있으므로, 기본값을 가정하지 않고 서버에서 확인한다.
 
@@ -191,7 +220,7 @@ sudo chmod 700 /opt/ssa/secrets
    ssh -i ~/.ssh/ssa_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes \
        -o UserKnownHostsFile=<DEPLOY_SSH_KNOWN_HOSTS에 넣은 내용을 그대로 저장한 파일> \
        <배포 계정>@<서버 주소> \
-       'docker ps >/dev/null && ls -ldZ /opt/ssa/nginx /opt/ssa/secrets && ls -lZ /opt/ssa/.env /opt/ssa/secrets/fcm-service-account.json /opt/ssa/secrets/token-*.pem'
+       'docker ps >/dev/null && ls -ldZ /opt/ssa/nginx /opt/ssa/secrets && ls -lZ /opt/ssa/.env && cd /opt/ssa/secrets && for f in fcm-service-account.json token-private.pem token-public.pem; do test -f $f && ls -lZ $f || echo "없음: $f"; done'
    ```
    - 이 점검이 필요한 이유: CI의 접속 확인 단계(`deploy.yml`의 `Verify SSH connectivity`)는 SSH가 왜 실패했는지 가려 주지 못한다. 키, 계정, `authorized_keys`, 호스트 키 고정, (VM이면) 피어 키 충돌이 모두 같은 단계의 실패로 나온다.
    - 키 인증이 거부되고 관리자가 `authorized_keys`를 손으로 만들었다면(VM), SELinux 라벨도 확인한다(`sudo restorecon -Rv ~<배포 계정>/.ssh`).
@@ -237,6 +266,7 @@ sudo chmod 700 /opt/ssa/secrets
    SELECT account_id, count(*) FROM geekchat.users WHERE account_id IS NOT NULL GROUP BY account_id HAVING count(*) > 1;
    SELECT tableowner FROM pg_tables WHERE schemaname = 'geekchat' AND tablename = 'users';
    ```
+6. **토큰 키(Ed25519)가 들어간 첫 배포 전에 한 번.** 서버의 `/opt/ssa/secrets/`에 `token-private.pem`과 `token-public.pem`이 파일로 있는지 본다. 없으면 §1대로 만든다. 없이 배포하면 옛 컨테이너가 내려간 뒤 새 앱이 기동하지 못한다. 같은 배포부터 `.env`의 `JWT_SECRET`은 비워 둔다.
 
 ### 병합 후 검증
 
@@ -296,6 +326,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost/lectures/search?keywor
 > ```
 
 ### 롤백
+
+**토큰 키(Ed25519)가 들어가기 전의 이미지로 되돌릴 때는 `.env`의 `JWT_SECRET`을 먼저 채운다**(만드는 명령은 `.env.example`). 그 이미지는 이 값이 없으면 기동하지 않는다. 되돌린 뒤에는 모두 다시 로그인한다.
 
 서버의 `/opt/ssa`에서 `IMAGE_TAG=<이전 성공 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d`로 띄운다. 태그는 compose 파일이나 `.env`에 적혀 있지 않고 셸 환경변수로만 넘기며, 빠지면 compose가 바로 실패한다. 이전 성공 SHA는 `gh run list --workflow deploy.yml --status success -L 5 --json headSha,createdAt,displayTitle`에서 지금 떠 있는 판 바로 앞의 success다(기본 출력에는 SHA가 없다). 단 **Flyway 마이그레이션은 자동으로 되돌아가지 않는다.** V2는 컬럼 rename이므로 구버전 앱(오타 컬럼 기대)과 맞지 않는다. 구버전으로 되돌리려면 rename을 수동 역적용해야 한다:
 ```sql

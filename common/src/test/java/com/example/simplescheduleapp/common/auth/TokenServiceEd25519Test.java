@@ -98,8 +98,14 @@ class TokenServiceEd25519Test {
     @DisplayName("전환 전에 발급한 HS512 토큰을")
     class LegacyToken {
 
-        private final String legacyToken = new TokenService(new TokenProperty(LEGACY_SECRET, ONE_HOUR))
-                .createToken(7L, Role.STUDENT, "jungsehui").accessToken();
+        // 전환 전의 TokenService가 만든 모양 그대로다. iss, sub, username이 없다.
+        private final String legacyToken = Jwts.builder()
+                .claim("memberId", 7L)
+                .claim("role", "STUDENT")
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + ONE_HOUR))
+                .signWith(Keys.hmacShaKeyFor(Base64.getUrlDecoder().decode(LEGACY_SECRET)), Jwts.SIG.HS512)
+                .compact();
 
         @DisplayName("옛 키가 설정에 있는 동안 받는다")
         @Test
@@ -148,10 +154,17 @@ class TokenServiceEd25519Test {
             assertRefused(ed25519Token(keyPair, null, "ssa"));
         }
 
-        @DisplayName("발급자(iss)가 ssa가 아닌 토큰")
+        @DisplayName("발급자(iss)가 ssa가 아니거나 없는 토큰")
         @Test
         void anotherIssuer() {
             assertRefused(ed25519Token(keyPair, Ed25519KeyFile.keyId(keyPair.getPublic()), "someone-else"));
+            assertRefused(ed25519Token(keyPair, Ed25519KeyFile.keyId(keyPair.getPublic()), null));
+        }
+
+        @DisplayName("서명이 없는 토큰 (alg: none)")
+        @Test
+        void unsigned() {
+            assertRefused(claims("ssa").compact());
         }
 
         @DisplayName("공개키를 HMAC 비밀키로 써서 서명한 토큰 (알고리즘 바꿔치기)")
