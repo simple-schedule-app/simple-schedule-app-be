@@ -159,6 +159,7 @@ docker compose down
 | `DB_ROOT_PASSWORD` | (없음) | 옛 `docker-compose.yml`의 mysql 서비스만 사용 |
 | `JWT_SECRET` | dev fallback | ≥32자. GeekChat 자체 토큰용 |
 | `SSA_PUBLIC_KEYS_PATH` | (없음) | SSA 토큰을 검증할 공개키 PEM 파일 경로. 비우면 SSA 토큰을 거부하고, 파일을 읽지 못하면 기동하지 않는다 |
+| `SSA_DB_SCHEMA` | (없음) | 같은 DB에 있는 SSA의 스키마 이름. 채팅 아이디를 바꿀 때 다른 회원의 로그인 아이디(`account.username`)인지 본다. 비우면 보지 않고, 읽지 못하면 기동하지 않는다 |
 | `FRONTEND_URL` | http://localhost:3000 | CORS origin (단일) |
 | `FRONTEND_ORIGIN_PATTERNS` | https://*.vercel.app | 추가 origin 패턴 (CSV) |
 | `OAUTH_CALLBACK_URL` | http://localhost:8080/auth/callback | 양 provider 공통 콜백 |

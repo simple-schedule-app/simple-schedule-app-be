@@ -1,5 +1,6 @@
 package com.geekchat.server.user.presentation.web
 
+import com.geekchat.server.user.presentation.web.dto.SetNicknameRequest
 import com.geekchat.server.user.presentation.web.dto.SetUsernameRequest
 import com.geekchat.server.user.presentation.web.dto.UserSearchResponse
 import com.geekchat.server.common.presentation.web.toResponseEntity
@@ -29,6 +30,17 @@ class UserController(
             onRight = { users ->
                 ResponseEntity.ok(users.map { UserSearchResponse.from(it) })
             },
+        )
+    }
+
+    @PatchMapping("/me/nickname")
+    fun setNickname(
+        @AuthenticationPrincipal userId: String,
+        @Valid @RequestBody request: SetNicknameRequest,
+    ): ResponseEntity<*> {
+        return userService.setNickname(userId, request.nickname).fold(
+            onLeft = { it.toResponseEntity() },
+            onRight = { user -> ResponseEntity.ok(mapOf("nickname" to user.nickname)) },
         )
     }
 

@@ -13,6 +13,11 @@ data class SetUsernameRequest(
     val username: String = "",
 )
 
+data class SetNicknameRequest(
+    @field:NotBlank(message = "Nickname is required")
+    val nickname: String = "",
+)
+
 data class UserSearchResponse(
     val id: String,
     val nickname: String,

@@ -276,6 +276,17 @@ sudo chmod 700 /opt/ssa/secrets
    ```sql
    SELECT count(*) FROM geekchat.users WHERE account_id IS NULL AND status = 'ACTIVE';
    ```
+8. **채팅이 `ssa.account`를 읽는 첫 배포 전에 한 번** (SQL Editor, 읽기만). 첫 조회의 `readable`은 `t`여야 한다. `rls`가 `t`면 그 역할이 테이블 소유자이거나 `BYPASSRLS`인지도 본다(아니면 0행만 보여 검사가 아무것도 막지 못한다). `<역할>`은 `GEEKCHAT_DB_USERNAME`에서 점(`.`) 앞부분이다. `readable`이 `f`면 geekchat이 기동을 거부하므로, 먼저 그 역할에 `GRANT USAGE ON SCHEMA ssa`와 `GRANT SELECT (id, username) ON ssa.account`를 준다.
+   ```sql
+   SELECT has_schema_privilege('<역할>', 'ssa', 'USAGE')
+      AND has_column_privilege('<역할>', 'ssa.account', 'id', 'SELECT')
+      AND has_column_privilege('<역할>', 'ssa.account', 'username', 'SELECT') AS readable,
+          (SELECT relrowsecurity FROM pg_class WHERE oid = 'ssa.account'::regclass) AS rls;
+   ```
+   둘째 조회는 배포를 막지 않는다. 다른 회원의 로그인 아이디와 같은 채팅 아이디를 이미 쓰는 사용자 수다. 그 아이디는 그대로 두고, 바꿀 때부터 새 규칙이 적용된다.
+   ```sql
+   SELECT count(*) FROM geekchat.users u JOIN ssa.account a ON a.username = u.username WHERE a.id IS DISTINCT FROM u.account_id;
+   ```
 
 ### 병합 후 검증
 
@@ -295,6 +306,11 @@ docker logs ssa-geekchat 2>&1 | grep -iE 'flyway|DbMigrate|DbBaseline'
 #    V2의 `column "account_id" ... already exists, skipping` 경고는 정상이다(SSA V5가 이미 더했다)
 #    V2가 실패하면 geekchat이 재시작을 반복한다. geekchat만 이전 이미지로 되돌리고 nginx를 다시 띄운다(SSA까지 되돌리지 않는다)
 #      IMAGE_TAG=<이전 성공 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d --no-deps geekchat && docker restart ssa-nginx
+
+#    다른 회원의 로그인 아이디 검사가 켜졌는지. 기대: ssa_login_id_check_on schema=ssa
+#    이 검사 때문에 geekchat이 뜨지 못하면 서버의 docker-compose.prod.yml에서 SSA_DB_SCHEMA를 비우고 geekchat만 다시 띄운다.
+#    다음 배포가 이 파일을 덮어쓰므로 그 전에 권한을 고친다
+docker logs ssa-geekchat 2>&1 | grep ssa_login_id_check
 
 # 3) 인증 게이트 (ADR-0005) — 무토큰은 401이어야 한다
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/lectures/search?keyword=test   # 401 기대

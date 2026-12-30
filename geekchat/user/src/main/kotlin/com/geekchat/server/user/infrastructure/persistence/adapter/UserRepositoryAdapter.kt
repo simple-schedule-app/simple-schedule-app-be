@@ -6,12 +6,15 @@ import com.geekchat.server.user.infrastructure.persistence.repository.SpringData
 import com.geekchat.server.user.infrastructure.persistence.repository.SpringDataUserRepository
 import com.geekchat.server.user.domain.repository.UserProviderRepository
 import com.geekchat.server.user.domain.repository.UserRepository
+import com.geekchat.server.user.domain.repository.UsernameUpdate
 import com.geekchat.server.user.domain.model.AuthProvider
 import com.geekchat.server.user.domain.model.User
 import com.geekchat.server.user.domain.model.UserProvider
 import com.geekchat.server.user.domain.model.UserStatus
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 
 @Repository
 class UserRepositoryAdapter(
@@ -50,6 +53,17 @@ class UserRepositoryAdapter(
 
     @Transactional
     override fun insertUnlessTaken(user: User): Boolean = jpaRepository.insertUnlessTaken(user) == 1
+
+    @Transactional
+    override fun updateNickname(userId: String, nickname: String, at: Instant): Boolean =
+        jpaRepository.updateNickname(userId, nickname, at) == 1
+
+    override fun updateUsername(userId: String, username: String, at: Instant): UsernameUpdate = try {
+        val stored = jpaRepository.updateUsername(userId, username, at) == 1
+        if (stored) UsernameUpdate.STORED else UsernameUpdate.USER_NOT_ACTIVE
+    } catch (_: DataIntegrityViolationException) {
+        UsernameUpdate.TAKEN
+    }
 
     override fun existsByUsername(username: String): Boolean =
         jpaRepository.existsByUsername(username)

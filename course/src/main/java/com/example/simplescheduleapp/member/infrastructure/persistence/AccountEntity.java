@@ -15,6 +15,9 @@ import java.time.Instant;
  *
  * <p>P1에서는 SSA 가입 때 쓰기만 한다. {@code id}는 {@code member_id}를 그대로 받으므로 생성 전략이 없다.
  * 비밀번호 해시는 P2에서 옮긴다(V4 주석 참고). 그래서 이 엔티티에는 아직 해시를 쓰는 경로가 없다.
+ *
+ * <p>GeekChat이 {@code id}와 {@code username} 컬럼을 직접 읽는다({@code SsaAccountRepositoryAdapter}). 이름을 바꾸면
+ * GeekChat이 기동하지 못하므로 함께 고친다.
  */
 @Table(name = "account")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

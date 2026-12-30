@@ -113,6 +113,7 @@ SSA POST /login → accessToken (Ed25519 서명, sub = ssa.account.id, username,
   ↓ status == ACTIVE 확인, 역할은 users.role
   → principal = users.id
 ```
+SSA의 테이블은 `account`의 `id`와 `username`만, 읽기로만 본다(`SsaAccountRepository`: 채팅 아이디를 바꿀 때 다른 회원의 로그인 아이디인지 확인).
 이 서버에는 공개키만 있어 SSA 토큰을 만들 수 없다. 아래 5.1과 5.2의 자체 토큰은 S5에서 없앤다.
 
 ### 5.1 일반 로그인
