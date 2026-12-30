@@ -6,6 +6,8 @@ import com.geekchat.server.user.domain.model.UserStatus
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 
 interface SpringDataUserRepository : JpaRepository<UserJpaEntity, String> {
     fun findByUsername(username: String): UserJpaEntity?
@@ -27,6 +29,17 @@ interface SpringDataUserRepository : JpaRepository<UserJpaEntity, String> {
         """,
     )
     fun insertUnlessTaken(u: User): Int
+
+    @Modifying
+    @Query("UPDATE UserJpaEntity u SET u.nickname = :nickname, u.updatedAt = :now WHERE u.id = :id AND u.status = 'ACTIVE'")
+    fun updateNickname(id: String, nickname: String, now: Instant): Int
+
+    // Its own transaction, ended before the adapter catches the unique constraint: a transaction around that catch
+    // could not commit any more.
+    @Transactional
+    @Modifying
+    @Query("UPDATE UserJpaEntity u SET u.username = :username, u.updatedAt = :now WHERE u.id = :id AND u.status = 'ACTIVE'")
+    fun updateUsername(id: String, username: String, now: Instant): Int
 
     fun findFirstByEmail(email: String): UserJpaEntity?
 

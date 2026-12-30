@@ -29,11 +29,11 @@ data class User(
         return copy(username = username, updatedAt = Instant.now())
     }
 
+    /** The whitespace around [nickname] is dropped. */
     fun withUpdatedProfile(nickname: String): User {
-        require(nickname.isNotBlank() && nickname.length <= MAX_NICKNAME_LENGTH) {
-            "Nickname must be 1-$MAX_NICKNAME_LENGTH characters"
-        }
-        return copy(nickname = nickname, updatedAt = Instant.now())
+        val name = nickname.trim()
+        require(Nickname.isAllowed(name)) { "Nickname is not allowed" }
+        return copy(nickname = name, updatedAt = Instant.now())
     }
 
     fun withPassword(hash: String): User =
@@ -58,7 +58,7 @@ data class User(
      */
     fun anonymize(): User {
         // 13-character prefix + 7 hex = 20, the nickname column's length (varchar(20)); 8 hex made withdrawal fail.
-        val placeholder = "deleted_user_${id.replace("-", "").take(7)}"
+        val placeholder = "${Nickname.WITHDRAWN_PREFIX}${id.replace("-", "").take(7)}"
         return copy(
             nickname = placeholder,
             username = null,

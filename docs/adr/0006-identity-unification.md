@@ -140,6 +140,8 @@ V 번호로 두면 Flyway가 자동 실행하므로 여기에만 둔다. 롤백�
 
 geekchat V2(`users.account_id` UNIQUE)가 적용된 뒤라면 아래 첫 문장이 그 제약도 함께 지운다. 이력에는 V2가 남으므로 `DELETE FROM geekchat.flyway_schema_history WHERE version = '2';`도 실행한다. 빠뜨리면 나중에 컬럼만 UNIQUE 없이 돌아오고 `validate`는 알아채지 못한다.
 
+geekchat이 `ssa.account`를 읽기 시작한 뒤라면(개정 1) `docker-compose.prod.yml`의 `SSA_DB_SCHEMA`를 먼저 비우고 geekchat을 다시 띄운다. 그대로 지우면 geekchat이 다음 재시작부터 뜨지 않는다.
+
 ```sql
 BEGIN;
 ALTER TABLE geekchat.users DROP COLUMN IF EXISTS account_id;
@@ -196,5 +198,6 @@ COMMIT;
 - **다시 정한 결정**(오너 결정 2026-12-06, 계획 7.1): 결정 4(단일 시크릿, HS512)와 결정 9(GeekChat DDL은 SSA Flyway)는 "흡수 뒤 한 프로세스"를 전제로 했다. 검증자가 다른 컨테이너로 남으므로 다시 정했다.
   - 결정 4 → SSA가 Ed25519 개인키로 서명하고 SSA와 geekchat은 공개키로 검증한다. 병합 단계의 access는 24시간이고, 15분 access와 refresh `family_id` 재사용 탐지는 공개 전 별도 계획으로 한다. 클레임은 `iss`(`ssa`), `sub`, `memberId`, `role`, `username`이고 헤더에 `kid`를 둔다. `admin`은 싣지 않는다(채팅의 관리자 여부는 `geekchat.users.role`에서 읽는다, 계획 M7).
   - 결정 9 → geekchat DDL은 geekchat 자체 Flyway(운영 스키마 덤프를 V1 기준선으로)가 맡는다. `ssa.account`에 행을 만드는 백필은 V5처럼 SSA Flyway가 맡는다. (2026-12-28 구현: 덤프 대신 이미 읽어 둔 구조 조회 결과로 만들고 같음을 비교했다. 계획 M10)
+- **geekchat이 `ssa.account`를 읽는다**(2026-12-30): 채팅 아이디를 바꿀 때 다른 회원의 로그인 아이디인지 보려고 `id`와 `username` 두 컬럼을 읽기만 한다([계획](../plans/chat-profile-name.md) 8절). 같은 DB라 서비스 사이의 새 HTTP 호출을 만들지 않는다. 읽지 못하면 geekchat이 기동을 거부하므로, 두 컬럼의 이름을 바꾸는 마이그레이션은 geekchat과 함께 낸다(`GeekChatAccountQueryTest`가 잡는다).
 - **미결 2(전환기 길이)**: 실사용자가 없고, 공개 주소의 Web 빌드가 운영 BE에 붙어 있지 않고, Android가 미출시면 0(한 릴리스 창 안의 순서)으로 둘 수 있다. 판정 조건과 순서는 계획의 M1에 있다.
 - **미결 1(법적 보존 기간)**은 그대로 남는다.

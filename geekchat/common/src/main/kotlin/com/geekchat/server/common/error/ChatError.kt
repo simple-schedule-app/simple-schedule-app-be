@@ -20,6 +20,7 @@ sealed class ChatError {
     data class WeakPassword(val reason: String = "Password must be at least 8 characters with letters and numbers", override val message: String = reason) : ChatError()
     data class InvalidCredentials(override val message: String = "Invalid username or password") : ChatError()
     data class NicknameRequired(override val message: String = "Nickname is required") : ChatError()
+    data class InvalidNickname(override val message: String = "Nickname must be 1-20 characters, not only blank ones, without line breaks or a reserved prefix") : ChatError()
     data class EmailAlreadyInUse(val email: String, override val message: String = "Email already in use: $email") : ChatError()
     data class AccountWithdrawn(override val message: String = "Account has been withdrawn") : ChatError()
 

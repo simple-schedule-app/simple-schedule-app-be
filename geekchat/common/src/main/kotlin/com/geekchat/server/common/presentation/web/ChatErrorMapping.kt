@@ -42,6 +42,7 @@ fun ChatError.toResponseEntity(): ResponseEntity<ErrorResponse> {
         is ChatError.InvalidUsername,
         is ChatError.WeakPassword,
         is ChatError.NicknameRequired,
+        is ChatError.InvalidNickname,
         is ChatError.MessageTooLong,
         is ChatError.EmptyMessage,
         is ChatError.RoomFull,

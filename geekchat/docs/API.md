@@ -133,7 +133,19 @@ OAuth 후 닉네임 입력 완료.
 - **Auth**: 필요
 - **Request**: `{ "username": "new_username" }`
 - **Response 200**: `{ "username": "new_username" }`
-- **Errors**: 400 (InvalidUsername), 409 (UsernameAlreadyTaken)
+  - `^[a-z0-9_]{3,20}$`. 공백을 지우거나 소문자로 바꿔 주지 않는다.
+- **Errors**: 400 (InvalidUsername), 403 (AccountWithdrawn, 저장하는 사이에 탈퇴함), 409 (UsernameAlreadyTaken)
+  - 409는 다른 채팅 사용자가 쓰는 값이거나 다른 회원의 SSA 로그인 아이디다. 두 경우를 응답으로 구분하지 않는다.
+  - 내 SSA 로그인 아이디로 되돌리는 것은, 이미 쓰는 채팅 사용자가 없으면 된다. SSA 로그인 아이디 자체는 바뀌지 않는다.
+
+### 2.3 [USER] PATCH /api/users/me/nickname
+- **Auth**: 필요
+- **Request**: `{ "nickname": "정다은" }`
+  - 앞뒤 공백을 지운 뒤 1-20자(UTF-16 길이). 다른 사람과 겹쳐도 된다.
+  - 거절: 보이는 글자가 하나도 없는 이름, 줄바꿈과 제어 문자, 반으로 잘린 이모지, `deleted_user_`로 시작하는 이름(탈퇴한 사용자의 이름 형식).
+- **Response 200**: `{ "nickname": "정다은" }`. 저장한 값이라 보낸 값과 다를 수 있다.
+- **Errors**: 400 (InvalidNickname), 403 (AccountWithdrawn, 저장하는 사이에 탈퇴함)
+- 실시간 이벤트는 없다. 다른 사람은 방 목록, 메시지, 검색을 다음에 조회할 때 새 이름을 본다(지난 메시지의 `senderNickname`도 바뀐다).
 
 ## 3. Rooms
 
