@@ -187,7 +187,7 @@ GROUP BY c.kind, c.status ORDER BY 1, 2;
   - (b) 해당 사람이 SSA에 가입한 뒤 연결. SSA 가입 화면과 연결 확인 흐름(ADR-0006 P3)이 필요하다.
   - (c) SSA 로그인을 account 기반으로 바꿔 GeekChat 출신도 로그인하게 한다. 비밀번호 해시 이전까지 포함하는 큰 변경이라 이번 범위(계정과 토큰만)를 넘는다.
 - **브리지 후보 연결**: 오너가 후보 목록을 SQL Editor에서 보고 본인 것만 확정한다. 확정은 `account_link` CONFIRMED와 `users.account_id` 기록이다. 공개 저장소이므로 사용자 이름이나 id를 마이그레이션 파일에 넣지 않고, 런북 SQL을 오너가 그 자리에서 실행한다.
-- **남는 미결**: ADR-0006 미결 1(익명화 전 법적 보존 기간). 실사용자가 없으면 이번 은퇴에는 영향이 없다.
+- **보존 기간**: 이때는 미결이었고, 2026-12-31에 "보관하지 않는다"로 정했다(ADR-0006 결정 3).
 
 ### M10. geekchat 스키마 변경 수단
 
@@ -284,19 +284,19 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. develop `cab3
 - 지우는 테스트는 37건이고(21 + 8 + 5 + 1 + 2) 모두 닫는 기능의 것이다. 방, 초대, 메시지, WebSocket, 관리자 게이트의 검증 내용은 바뀌지 않는다.
 - 새 테스트: 닫은 경로가 404, GeekChat 형식 토큰이 REST 401과 WebSocket `INVALID_TOKEN`, 역할은 여전히 `users.role`. 나머지는 5절.
 
-### M13. 탈퇴 수단과 보존 기간 (수단은 2026-12-31 결정, 보존 기간은 미결)
+### M13. 탈퇴 수단과 보존 기간 (2026-12-31 결정)
 
 - **사실**:
   - 지금 탈퇴는 geekchat `POST /auth/withdraw` 하나다. `users` 행을 익명화한다(`User.kt:57-68`). 그런데 자리 표시 nickname이 21자라 20자 컬럼에서 실패할 가능성이 크다(B18, 8절).
   - SSA에는 탈퇴 API가 없다. `account`에 WITHDRAWN 상태와 익명화 CHECK만 있다(V4). 통합 인증의 탈퇴는 ADR-0006 P3 범위다.
   - M11대로 S5가 `/auth/withdraw`를 닫으면 어느 쪽에도 탈퇴가 없다.
-  - 보존 기간은 ADR-0006 미결 1로 남아 있다. 9절 4-3의 `retire_backup`도 같은 질문이다.
+  - 보존 기간은 ADR-0006 미결 1이었다. 9절 4-3의 `retire_backup`도 같은 질문이다.
 - **선택지**:
   - (a) SSA 탈퇴를 먼저 만든다(P3). `account`를 WITHDRAWN으로 바꾸고 익명화하며, geekchat은 이벤트를 받아 자기 `users` 행을 익명화한다. 대가: S5 앞이나 공개 전에 SSA 작업이 생긴다. 회원(`member`), 수강, 강의 데이터를 탈퇴 때 어떻게 할지도 같이 정해야 한다.
   - (b) S5에서 geekchat `/auth/withdraw`만 SSA 토큰으로 남긴다. 대가: 채팅만 탈퇴되고 SSA 계정은 남는 반쪽 탈퇴라 사용자에게 뜻이 헷갈린다. B18도 고쳐야 한다.
   - (c) 공개 전까지 셀프 탈퇴 없이 요청을 오너가 SQL 런북으로 처리한다. 대가: 비공개 테스트 동안만 쓸 수 있다. 계정을 만드는 앱은 앱 안에서 계정 삭제 경로를 요구받는다 [추가 확인 필요: 출시 시점 Google Play 계정 삭제 정책 문구].
 - **추천**: 공개 관문은 (a)다. 그 전 비공개 테스트 기간에는 (c)로 두고 S5에서 geekchat 경로를 닫는다. 보존 기간(ADR-0006 미결 1)은 (a)를 설계할 때 함께 정하고, `retire_backup` 보관 기한도 그 결정을 따른다.
-- **상태**: 정해짐(오너, 2026-12-31). S5에서 `/auth/withdraw`를 닫고, 공개 전에 SSA 탈퇴(a)를 만든다. 그때까지 탈퇴 요청은 (c)대로 오너가 SQL로 처리한다(`deploy/README.md` 7절). 보존 기간은 (a)를 설계할 때 정한다. B18(자리 표시 이름의 길이)은 고쳐졌다(`User.anonymize`가 20자를 넣고 `WithdrawIntegrationTest`가 본다). 두 앱은 `/auth/withdraw`를 부르지 않는다(Android `a92556a`, Web `c7997f3`에서 검색).
+- **상태**: 정해짐(오너, 2026-12-31). S5에서 `/auth/withdraw`를 닫고, 공개 전에 SSA 탈퇴(a)를 만든다. 그때까지 탈퇴 요청은 (c)대로 오너가 SQL로 처리한다(`deploy/README.md` 7절). 원본 개인정보는 보관하지 않고 탈퇴할 때 바로 지운다(ADR-0006 결정 3). B18(자리 표시 이름의 길이)은 고쳐졌다(`User.anonymize`가 20자를 넣고 `WithdrawIntegrationTest`가 본다). 두 앱은 `/auth/withdraw`를 부르지 않는다(Android `a92556a`, Web `c7997f3`에서 검색).
 - **틀리면**: 공개 뒤 탈퇴 요청을 처리할 수단이 없다. 되돌리기는 (b)처럼 geekchat 경로를 다시 여는 것이다(코드 revert).
 
 ## 3. 클라이언트 영향
@@ -383,7 +383,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. develop `cab3
 | M10 | geekchat 자체 Flyway |
 | M11 | `/auth/withdraw`도 S5에서 닫는다(M13) |
 | M12 | 기존 테스트 13개 파일(삭제 2, 수정 11) 승인(BE 창, 2026-12-31) |
-| M13 | S5에서 geekchat 탈퇴를 닫고, 공개 전에 SSA 탈퇴를 만든다. 그동안은 SQL 런북(BE 창, 2026-12-31). 보존 기간은 미결 |
+| M13 | S5에서 geekchat 탈퇴를 닫고, 공개 전에 SSA 탈퇴를 만든다. 그동안은 SQL 런북. 원본 개인정보는 보관하지 않는다(BE 창, 2026-12-31) |
 
 ## 8. 범위 밖으로 기록한 것
 
@@ -502,7 +502,7 @@ FROM pg_namespace n CROSS JOIN pg_roles r
 WHERE n.nspname = 'retire_backup' AND r.rolname IN ('anon', 'authenticated', 'service_role');
 ```
 
-   - 4-5. `retire_backup`은 익명화 전 원본(이메일, 비밀번호 해시 포함)을 보관하므로 사실상 보존 기간이다. 보관 기한은 M13의 보존 기간 결정을 따른다. 정해지기 전에는 S5가 운영에서 확인된 뒤 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
+   - 4-5. `retire_backup`은 익명화 전 원본(이메일, 비밀번호 해시 포함)을 보관하므로 사실상 보존 기간이다. 보존 기간은 "보관하지 않는다"로 정해졌다(M13). S5가 운영에서 확인되면 오너에게 묻고 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
 5. 이어서 BE가 할 일: S1은 2의 결과로 만들었다(2026-12-28). M8-3의 백필 마이그레이션으로 4-3 뒤 미연결로 남은 은퇴 행에 WITHDRAWN account를 만든다.
 6. **FCM V6 사전 확인**(별건, 같은 자리에서): develop에 V6(`fcm_token` 중복 정리와 UNIQUE)가 들어가 있어 다음 develop → main 배포 때 자동으로 돈다. 그 배포 전에 `docs/plans/fcm-token-registration.md` 3절의 조회 3개로 지울 행 수를 보고, `CREATE TABLE ssa.fcm_token_backup_v6 AS SELECT * FROM ssa.fcm_token;`으로 백업한다(SQL Editor는 앱의 `currentSchema=ssa`를 모르므로 스키마를 붙인다). 되돌리기 순서는 V6 파일 머리말에 있다.
 

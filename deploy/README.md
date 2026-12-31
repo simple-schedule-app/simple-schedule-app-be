@@ -390,7 +390,7 @@ curl -s 'localhost/lectures/search?keyword=a' -o /dev/null -w '%{http_code}\n'  
      FROM geekchat.message m JOIN geekchat.users u ON u.id = m.sender_id JOIN ssa.account a ON a.id = u.account_id
     WHERE m.content = '<문구>' AND m.created_at > now() - interval '1 day';
    ```
-2. **보존할 것이 있는지 본다.** 개인정보를 일정 기간 보관해야 하는지는 아직 정하지 않았다(ADR-0006 미결 1). 수업료처럼 돈이 오간 기록이 있는 회원이면 먼저 정한다. 계정 병합 때 만든 `retire_backup` 스키마에는 은퇴한 채팅 계정의 원본이 들어 있다. 이 절차를 처음 쓰기 전에 지운다([계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-5).
+2. **보관하지 않는다.** 원본 개인정보를 따로 남기지 않고 바로 지우기로 했다(ADR-0006 결정 3). 앱에 결제가 생기면 이 결정부터 다시 본다. 계정 병합 때 만든 `retire_backup` 스키마에는 은퇴한 채팅 계정의 원본이 들어 있다. 이 절차를 처음 쓰기 전에 지운다([계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-5).
 3. **남은 수업.** 알려야 할 사람을 [`sql/withdraw-member-people.sql`](sql/withdraw-member-people.sql)로 먼저 본다. 실행한 뒤에는 알 수 없고, 앱의 알림도 가지 않는다.
    - 학생: SQL이 남은 수강과 신청을 취소하고 일반 강의의 정원을 돌려준다. 특강은 회원이 앱에서 먼저 취소하면 자리가 바로 풀린다. SQL로 지우면 그 특강은 한 자리가 비어 있어도 신청받지 못할 수 있다.
    - 강사: 남은 강의, 특강, 상담이 있으면 SQL이 멈춘다. 수강생에게 알린 뒤 `close_lectures`를 `true`로 바꾸면 함께 닫혀 목록에서 사라지고 신청도 받지 않는다.
