@@ -379,3 +379,30 @@ curl -s 'localhost/lectures/search?keyword=a' -o /dev/null -w '%{http_code}\n'  
 ```
 
 메모리 상한(2-프로세스, `docker-compose.prod.yml`의 `mem_limit`): app 2048m + geekchat 1024m + Kafka 1024m + ZooKeeper 512m + Redis 384m + nginx 128m = 5120m(5 GiB). 배포 대상인 Oracle A1은 12 GB다(§1B). `mem_limit`은 상한이지 사용량이 아니므로 실제 여유는 서버에서 `free -m`과 `docker stats --no-stream`으로 잰다. DB는 외부 관리형(Supabase)이라 서버 메모리를 쓰지 않는다.
+
+## 7. 탈퇴 요청 처리
+
+앱에는 아직 탈퇴가 없다(계정 병합 계획 M13). 공개 전에 SSA 탈퇴를 만들 때까지, 요청이 오면 오너가 Supabase SQL Editor에서 처리한다. **되돌릴 수 없고 백업을 남기지 않는다.** 회원의 아이디와 이름은 화면에서만 보고 저장소, 채팅, 이슈에 적지 않는다.
+
+1. **본인 확인과 대상 찾기.** 요청한 사람에게 한 번만 쓸 문구를 정해 주고, 앱에 로그인해 그 문구만 채팅으로 보내게 한다. 문구는 `탈퇴 요청`에 무작위 단어 세 개를 붙인다. 뜻이 드러나야 남에게 대신 보내게 하는 일을 막는다. **그 메시지를 보낸 계정이 대상이다.** 채팅에 보이는 이름이나 본인이 말한 아이디로 찾지 않는다. 결과가 정확히 한 줄이 아니면 문구를 새로 정해 다시 한다(같은 문구를 채팅에 직접 보내지 않는다).
+   ```sql
+   SELECT DISTINCT u.account_id AS member_id, a.username AS login_id
+     FROM geekchat.message m JOIN geekchat.users u ON u.id = m.sender_id JOIN ssa.account a ON a.id = u.account_id
+    WHERE m.content = '<문구>' AND m.created_at > now() - interval '1 day';
+   ```
+2. **보존할 것이 있는지 본다.** 개인정보를 일정 기간 보관해야 하는지는 아직 정하지 않았다(ADR-0006 미결 1). 수업료처럼 돈이 오간 기록이 있는 회원이면 먼저 정한다. 계정 병합 때 만든 `retire_backup` 스키마에는 은퇴한 채팅 계정의 원본이 들어 있다. 이 절차를 처음 쓰기 전에 지운다([계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-5).
+3. **남은 수업.** 알려야 할 사람을 [`sql/withdraw-member-people.sql`](sql/withdraw-member-people.sql)로 먼저 본다. 실행한 뒤에는 알 수 없고, 앱의 알림도 가지 않는다.
+   - 학생: SQL이 남은 수강과 신청을 취소하고 일반 강의의 정원을 돌려준다. 특강은 회원이 앱에서 먼저 취소하면 자리가 바로 풀린다. SQL로 지우면 그 특강은 한 자리가 비어 있어도 신청받지 못할 수 있다.
+   - 강사: 남은 강의, 특강, 상담이 있으면 SQL이 멈춘다. 수강생에게 알린 뒤 `close_lectures`를 `true`로 바꾸면 함께 닫혀 목록에서 사라지고 신청도 받지 않는다.
+4. **실행.** 회원에게 앱에서 로그아웃하게 한 뒤, [`sql/withdraw-member.sql`](sql/withdraw-member.sql)의 두 값을 1의 결과로 채워 블록 하나를 통째로 실행한다. 조건이 맞지 않으면 오류를 내고 아무것도 바꾸지 않는다. `unlinked chat user`로 멈추면 SSA 계정에 연결되지 않은 채팅 사용자가 이 회원의 것일 수 있다는 뜻이다. 이 절차로 처리하지 말고 그 사용자가 누구 것인지부터 가린다(2026-12-29에 0건이었고, 계정 병합 S5 뒤에는 새로 생기지 않는다).
+5. **확인.** `status`와 `chat`은 `WITHDRAWN`, `name`은 `탈퇴한 회원`, `devices`는 0이어야 한다.
+   ```sql
+   SELECT a.status, m.name, u.status AS chat, u.nickname,
+          (SELECT count(*) FROM ssa.fcm_token f WHERE f.member_id = a.id) AS devices
+     FROM ssa.account a JOIN ssa.member m ON m.member_id = a.id LEFT JOIN geekchat.users u ON u.account_id = a.id
+    WHERE a.id = <member_id>;
+   ```
+6. **하루 뒤 한 번 더 실행한다.** `<login_id>`를 비워(`''`) 같은 블록을 돌리고 5로 확인한다. 이미 받은 토큰은 최대 24시간 유효하고 SSA는 토큰만 보므로, 그 사이 알림 기기가 다시 등록되거나 수강이 새로 생길 수 있다. 채팅은 다음 요청부터 막히지만, 열려 있던 채팅 연결은 토큰이 만료될 때까지 메시지도 보낼 수 있다. 바로 끊어야 하면 `docker restart ssa-geekchat && docker restart ssa-nginx`(모두 잠깐 끊겼다가 다시 붙는다).
+7. **뒷정리.** SQL Editor에 저장된 쿼리가 있으면 지운다.
+
+남는 것: 보낸 채팅 메시지, 채팅방 이름, 강의 제목과 메모(작성자 표시만 익명이 된다), 지난 수강 기록, 서버와 DB의 로그. Supabase가 스스로 만드는 백업에 얼마나 남는지는 확인하지 않았다.

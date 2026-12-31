@@ -296,7 +296,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. develop `cab3
   - (b) S5에서 geekchat `/auth/withdraw`만 SSA 토큰으로 남긴다. 대가: 채팅만 탈퇴되고 SSA 계정은 남는 반쪽 탈퇴라 사용자에게 뜻이 헷갈린다. B18도 고쳐야 한다.
   - (c) 공개 전까지 셀프 탈퇴 없이 요청을 오너가 SQL 런북으로 처리한다. 대가: 비공개 테스트 동안만 쓸 수 있다. 계정을 만드는 앱은 앱 안에서 계정 삭제 경로를 요구받는다 [추가 확인 필요: 출시 시점 Google Play 계정 삭제 정책 문구].
 - **추천**: 공개 관문은 (a)다. 그 전 비공개 테스트 기간에는 (c)로 두고 S5에서 geekchat 경로를 닫는다. 보존 기간(ADR-0006 미결 1)은 (a)를 설계할 때 함께 정하고, `retire_backup` 보관 기한도 그 결정을 따른다.
-- **상태**: 정해짐(오너, 2026-12-31). S5에서 `/auth/withdraw`를 닫고, 공개 전에 SSA 탈퇴(a)를 만든다. 그때까지 탈퇴 요청은 (c)대로 오너가 SQL로 처리한다. 보존 기간은 (a)를 설계할 때 정한다. B18(자리 표시 이름의 길이)은 고쳐졌다(`User.anonymize`가 20자를 넣고 `WithdrawIntegrationTest`가 본다). 두 앱은 `/auth/withdraw`를 부르지 않는다(Android `a92556a`, Web `c7997f3`에서 검색).
+- **상태**: 정해짐(오너, 2026-12-31). S5에서 `/auth/withdraw`를 닫고, 공개 전에 SSA 탈퇴(a)를 만든다. 그때까지 탈퇴 요청은 (c)대로 오너가 SQL로 처리한다(`deploy/README.md` 7절). 보존 기간은 (a)를 설계할 때 정한다. B18(자리 표시 이름의 길이)은 고쳐졌다(`User.anonymize`가 20자를 넣고 `WithdrawIntegrationTest`가 본다). 두 앱은 `/auth/withdraw`를 부르지 않는다(Android `a92556a`, Web `c7997f3`에서 검색).
 - **틀리면**: 공개 뒤 탈퇴 요청을 처리할 수단이 없다. 되돌리기는 (b)처럼 geekchat 경로를 다시 여는 것이다(코드 revert).
 
 ## 3. 클라이언트 영향
@@ -548,6 +548,6 @@ develop `cab30ef2`와 대조했다. 오너가 BE 창에서 착수, M12, M13을 �
 ### 10.5 함께 끝나는 것과 남는 것
 
 - 끝난다: GeekChat OAuth(환경변수를 비워 두는 조건 포함), link 토큰이 access로 통과하는 문제(8절), refresh 토큰 평문 저장, 두 앱의 채팅 토큰 갱신에서 나온 항목.
-- 남는다: 탈퇴 수단(M13). 지금은 따를 SQL 절차가 없다(9절 4-3은 SSA 계정에 연결된 사용자를 뺀다). 오너 말고 실제 회원이 생기기 전에 적고, 닫은 `/auth/withdraw`가 지우던 `user_provider`(이메일 포함)와 `refresh_token` 행도 넣는다.
+- 남는다: 탈퇴 수단(M13). 그때까지의 SQL 절차는 `deploy/README.md` 7절에 있다(`deploy/sql/withdraw-member.sql`, `WithdrawMemberSqlTest`가 지금 스키마에서 확인한다).
 - 남는다: 가입 때 예약할 로그인 아이디를 둘지(SSA 가입 규칙이라 별도의 작은 PR이 맞다), 독립 GeekChat 배포 문서(S5 뒤의 geekchat은 SSA 없이 쓸 수 없다).
 - M4(b)와 부딪히는 곳: access가 15분이 되면 지금의 만료 처리(M5)가 WebSocket을 15분마다 닫는다. 그 계획에서 연결을 유지하며 토큰을 바꾸는 방법을 정해야 한다.
