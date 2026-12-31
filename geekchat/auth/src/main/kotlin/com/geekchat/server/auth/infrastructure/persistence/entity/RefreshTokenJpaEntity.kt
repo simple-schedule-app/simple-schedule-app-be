@@ -2,7 +2,6 @@ package com.geekchat.server.auth.infrastructure.persistence.entity
 import com.geekchat.server.user.infrastructure.persistence.entity.UserJpaEntity
 import com.geekchat.server.common.infrastructure.persistence.entity.BaseJpaEntity
 
-import com.geekchat.server.auth.domain.model.RefreshToken
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.FetchType
@@ -13,6 +12,10 @@ import jakarta.persistence.UniqueConstraint
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Not used any more: tokens are SSA's. The table is still there, and FlywayNewDatabaseTest wants an entity for every
+ * table, so this goes together with the table (S6 of docs/plans/account-full-merge.md).
+ */
 @Entity
 @Table(
     name = "refresh_token",
@@ -33,26 +36,4 @@ class RefreshTokenJpaEntity(
 
     createdAt: Instant = Instant.now(),
     updatedAt: Instant = Instant.now(),
-) : BaseJpaEntity(id, createdAt, updatedAt) {
-
-    fun toDomain(): RefreshToken = RefreshToken(
-        id = id,
-        userId = user.id,
-        token = token,
-        expiresAt = expiresAt,
-        createdAt = createdAt,
-        updatedAt = updatedAt,
-    )
-
-    companion object {
-        fun fromDomain(domain: RefreshToken, userEntity: UserJpaEntity): RefreshTokenJpaEntity =
-            RefreshTokenJpaEntity(
-                id = domain.id,
-                user = userEntity,
-                token = domain.token,
-                expiresAt = domain.expiresAt,
-                createdAt = domain.createdAt,
-                updatedAt = domain.updatedAt,
-            )
-    }
-}
+) : BaseJpaEntity(id, createdAt, updatedAt)

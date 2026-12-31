@@ -1,7 +1,5 @@
 package com.geekchat.server.support
 
-import com.geekchat.server.auth.domain.model.RefreshToken
-import com.geekchat.server.auth.domain.repository.RefreshTokenRepository
 import com.geekchat.server.integration.SsaTokens
 import com.geekchat.server.user.application.service.AccountUserService
 import org.springframework.context.ApplicationContextInitializer
@@ -12,9 +10,6 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import java.time.Instant
-import java.time.temporal.ChronoUnit
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -46,7 +41,6 @@ class TestSsaKeys : ApplicationContextInitializer<ConfigurableApplicationContext
 class TestLoginController(
     private val accountUsers: AccountUserService,
     private val jdbc: JdbcTemplate,
-    private val refreshTokens: RefreshTokenRepository,
 ) {
     private val accountIds = ConcurrentHashMap<String, Long>()
 
@@ -55,18 +49,8 @@ class TestLoginController(
         val accountId = accountIds.computeIfAbsent(name) { TestSsa.newAccountId() }
         val user = accountUsers.findOrCreate(accountId, name).getOrNull()!!
         if (admin) jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", user.id)
-        return mapOf(
-            "accessToken" to TestSsa.tokens.issue(accountId, name),
-            "refreshToken" to refreshTokenOf(user.id),
-            "message" to "Logged in as $name",
-        )
+        return mapOf("accessToken" to TestSsa.tokens.issue(accountId, name))
     }
-
-    // For AuthIntegrationTest, as long as /auth/refresh and /auth/logout exist (docs/plans/account-full-merge.md 10.2).
-    // Lives as long as a real one. An hour is not enough: off UTC, H2 gives times back shifted by the zone's offset.
-    private fun refreshTokenOf(userId: String): String = refreshTokens.save(
-        RefreshToken(UUID.randomUUID().toString(), userId, UUID.randomUUID().toString(), Instant.now().plus(14, ChronoUnit.DAYS)),
-    ).token
 }
 
 /** A token for a chat user that a test stored without an SSA account: links it to a new one. */

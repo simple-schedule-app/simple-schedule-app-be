@@ -11,8 +11,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
-import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.HttpStatusEntryPoint
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
@@ -35,9 +33,9 @@ class SecurityConfig(
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests { auth ->
                 auth
-                    // authenticated endpoints under /auth
-                    .requestMatchers("/auth/me", "/auth/withdraw").authenticated()
-                    // public auth endpoints (signup/login/oauth/refresh/logout/...)
+                    .requestMatchers("/auth/me").authenticated()
+                    // Nothing else is there. Open, so that the paths closed in S5 answer 404 and not 401, which a client
+                    // would take for an expired login. A new path under /auth is therefore public unless named above.
                     .requestMatchers("/auth/**").permitAll()
                     // utilities
                     .requestMatchers("/health").permitAll()
@@ -72,7 +70,4 @@ class SecurityConfig(
         source.registerCorsConfiguration("/**", config)
         return source
     }
-
-    @Bean
-    fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder(12)
 }

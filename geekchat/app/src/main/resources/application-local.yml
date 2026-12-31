@@ -21,8 +21,3 @@ spring:
     properties:
       hibernate:
         format_sql: true
-
-app:
-  jwt:
-    # local-only secret (>= 32 bytes). Override by exporting JWT_SECRET. Prod has no default.
-    secret: ${JWT_SECRET:dev-local-secret-key-must-be-at-least-32-chars-xx}

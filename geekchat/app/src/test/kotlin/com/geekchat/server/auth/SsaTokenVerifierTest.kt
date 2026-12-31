@@ -28,7 +28,6 @@ class SsaTokenVerifierTest {
 
     private fun verifierWith(path: String) = SsaTokenVerifier(
         AppProperties(
-            jwt = AppProperties.JwtProperties(secret = "test-only-secret-with-at-least-32-characters"),
             ssa = AppProperties.SsaProperties(publicKeysPath = path),
         ),
     )

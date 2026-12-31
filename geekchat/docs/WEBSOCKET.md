@@ -9,7 +9,7 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 ```
 
 - **URL**: `/ws`
-- **인증**: query string `?token=<accessToken>`. SSA 로그인 토큰과 GeekChat 토큰을 모두 받는다(`API.md` Conventions)
+- **인증**: query string `?token=<accessToken>`. SSA 로그인 토큰이다(`API.md` Conventions)
 - **Subprotocol**: 없음
 
 연결 시 서버가:
@@ -25,9 +25,8 @@ Client: new WebSocket(`wss://api.<domain>/ws?token=<JWT_ACCESS_TOKEN>`)
 60초 넘게 pong이 없으면 다음 ping 차례에 서버가 `4500`(SESSION_NOT_RELIABLE)으로 닫는다(5절. 마지막 pong부터 길어야 약 85초). 네트워크가 끊긴 연결이 열린 것처럼 남지 않게 하려는 것이고,
 클라이언트는 이 종료를 일반 끊김처럼 재연결하면 된다. 클라이언트가 보낸 메시지는 생존 신호로 세지 않는다.
 
-**토큰 만료.** SSA 토큰으로 연 연결은 그 토큰이 만료되면(길어야 10초 뒤) 서버가 `TOKEN_EXPIRED` 오류 프레임을 보내고 `1008`로 닫는다.
-만료된 토큰으로 연결했을 때와 같은 모양이다. SSA 토큰은 갱신 수단이 없으므로 클라이언트는 다시 로그인하게 한다. 같은 토큰으로 재연결하지 않는다.
-GeekChat 토큰으로 연 연결은 만료되어도 닫지 않는다(지금까지와 같다).
+**토큰 만료.** 연결은 그 토큰이 만료되면(길어야 10초 뒤) 서버가 `TOKEN_EXPIRED` 오류 프레임을 보내고 `1008`로 닫는다.
+만료된 토큰으로 연결했을 때와 같은 모양이다. 토큰을 갱신하는 수단이 없으므로 클라이언트는 다시 로그인하게 한다. 같은 토큰으로 재연결하지 않는다.
 
 ## 2. 메시지 envelope 형식
 
@@ -206,7 +205,7 @@ class ChatWebSocketClient {
       if (e.code === 1008) {
         // POLICY_VIOLATION: 같은 토큰으로 바로 다시 연결해도 같은 결과다. 직전 error 프레임의 code를 본다
         if (this.lastErrorCode === 'RATE_LIMITED') { setTimeout(() => this.connect(), 3000); return }
-        this.onTokenRejected() // SSA 토큰이면 다시 로그인, GeekChat 토큰이면 refresh 후 재연결
+        this.onTokenRejected() // 다시 로그인하게 한다
         return
       }
       // 지수 백오프, max 30s
@@ -224,7 +223,7 @@ class ChatWebSocketClient {
 }
 ```
 
-- 토큰 만료 시: GeekChat 토큰은 REST `/auth/refresh` → 새 token으로 재연결. SSA 토큰은 다시 로그인
+- 토큰 만료 시: 다시 로그인한 뒤 새 토큰으로 재연결
 - POLICY_VIOLATION 즉시 재시도 금지 (rate limit 더 악화됨)
 - `connected`를 받은 직후 방 목록(`GET /api/rooms`)과 보고 있는 방의 최신 메시지(`GET /api/rooms/:id/messages`)를 커서 없이 다시 조회하고 `id`로 합친다
 - 끊긴 동안의 메시지를 `direction=forward&cursor=`로 이어 받으려면 커서를 **끊기기 전** 값으로 고정한다. 새 연결의 이벤트로 커서를 옮기면 그 앞의 메시지를 건너뛴다. 시각이 겹친 메시지를 위해 커서를 몇 초 앞으로 당기고, 결과가 `limit`보다 적을 때까지 반복한다

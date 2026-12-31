@@ -9,14 +9,7 @@ fun ChatError.toResponseEntity(): ResponseEntity<ErrorResponse> {
         is ChatError.TokenNotProvided,
         is ChatError.TokenExpired,
         is ChatError.InvalidToken,
-        is ChatError.RefreshTokenRequired,
-        is ChatError.RefreshTokenExpired,
-        is ChatError.InvalidRefreshToken,
-        is ChatError.InvalidLinkToken,
-        is ChatError.InvalidSignupToken,
-        is ChatError.ProviderAlreadyLinked,
         is ChatError.NotAuthenticated,
-        is ChatError.InvalidCredentials,
         -> HttpStatus.UNAUTHORIZED
 
         is ChatError.NotRoomMember,
@@ -36,12 +29,9 @@ fun ChatError.toResponseEntity(): ResponseEntity<ErrorResponse> {
         is ChatError.UsernameAlreadyTaken,
         is ChatError.DirectRoomAlreadyExists,
         is ChatError.AlreadyRoomMember,
-        is ChatError.EmailAlreadyInUse,
         -> HttpStatus.CONFLICT
 
         is ChatError.InvalidUsername,
-        is ChatError.WeakPassword,
-        is ChatError.NicknameRequired,
         is ChatError.InvalidNickname,
         is ChatError.MessageTooLong,
         is ChatError.EmptyMessage,
@@ -50,10 +40,6 @@ fun ChatError.toResponseEntity(): ResponseEntity<ErrorResponse> {
         is ChatError.RateLimited,
         is ChatError.MaxConnectionsExceeded,
         -> HttpStatus.BAD_REQUEST
-
-        is ChatError.OAuthExchangeFailed,
-        is ChatError.OAuthProfileMissingId,
-        -> HttpStatus.BAD_GATEWAY
 
         is ChatError.Internal -> HttpStatus.INTERNAL_SERVER_ERROR
     }

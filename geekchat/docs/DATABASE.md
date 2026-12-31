@@ -15,8 +15,8 @@
 | 테이블 | 핵심 키 | 비고 |
 |---|---|---|
 | `users` | id (UUID PK), username UNIQUE | password_hash, status, soft delete 없음 (status로 처리) |
-| `user_provider` | id PK, (provider, provider_id) UNIQUE | OAuth 연동 |
-| `refresh_token` | id PK, token UNIQUE (length 64) | rotation, hard delete |
+| `user_provider` | id PK, (provider, provider_id) UNIQUE | 쓰지 않는다(옛 OAuth 연동). 계정 병합 S6에서 지운다 |
+| `refresh_token` | id PK, token UNIQUE (length 64) | 쓰지 않는다(옛 자체 토큰). 계정 병합 S6에서 지운다 |
 | `chat_room` | id PK | type, expires_at, deleted_at (soft delete) |
 | `chat_room_member` | id PK, (user_id, chat_room_id) UNIQUE | 멤버십, joined_at, last_read_at |
 | `message` | id PK, client_message_id UNIQUE | content, expires_at, deleted_at (soft delete + 메시지는 hard delete도 사용) |
@@ -32,8 +32,8 @@ CREATE TABLE users (
   username        VARCHAR(20)            NULL UNIQUE,
   email           VARCHAR(255)           NULL,
   profile_image_url VARCHAR(1024)        NULL,
-  password_hash   VARCHAR(255)           NULL,        -- BCrypt; OAuth-only 유저와 SSA 계정의 유저는 NULL
-  account_id      BIGINT                 NULL UNIQUE, -- SSA 계정(ssa.account.id). GeekChat 자체 가입자는 NULL
+  password_hash   VARCHAR(255)           NULL,        -- 쓰지 않는다. 로그인은 SSA가 한다
+  account_id      BIGINT                 NULL UNIQUE, -- SSA 계정(ssa.account.id)
   role            VARCHAR(20)   NOT NULL DEFAULT 'USER',    -- USER | ADMIN. SSA 토큰의 role이 아니라 이 값이 권한이다
   status          VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE | WITHDRAWN
   created_at      DATETIME(6)   NOT NULL,
@@ -152,7 +152,6 @@ JPA `@Enumerated(EnumType.STRING)`이라 enum 변경 시 컬럼 스키마는 그
 | 도메인 | 값 | 컬럼 |
 |---|---|---|
 | `UserStatus` | `ACTIVE`, `WITHDRAWN` | `users.status` |
-| `AuthProvider` | `GOOGLE`, `NAVER` | `user_provider.provider` |
 | `ChatRoomType` | `DIRECT`, `GROUP` | `chat_room.type` |
 | `MessageType` | `TEXT`, `SYSTEM` | `message.type` |
 
@@ -172,12 +171,11 @@ JPA `@Enumerated(EnumType.STRING)`이라 enum 변경 시 컬럼 스키마는 그
 
 | 인덱스 | 쿼리 |
 |---|---|
-| `idx_user_username` | username 검색 / signup 중복 체크 |
+| `idx_user_username` | username 검색 / 채팅 아이디 중복 확인 |
 | `idx_message_room_created` | 메시지 커서 페이징 (room별 최신순) |
 | `idx_message_expires_at` | 자동삭제 스케줄러 (`WHERE expires_at <= now`) |
 | `idx_invite_link_code` | 코드로 초대 링크 조회 |
 | `uk_member` | 멤버십 중복 방지 + 유저별 방 조회 |
-| `uk_user_provider_provider` | OAuth provider 매칭 |
 
 추가 인덱스 후보 (필요 시):
 - `chat_room.expires_at` — 만료 방 스케줄러용 (현재 풀스캔이지만 방 수 적어 OK)

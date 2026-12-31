@@ -22,6 +22,7 @@ import org.springframework.web.socket.WebSocketSession
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
+import java.time.Instant
 
 /**
  * The `connected` frame means "from now on you get every message of your rooms": a client that refetches over REST
@@ -63,7 +64,7 @@ class ChatWebSocketHandlerConnectedTest {
     }
 
     private fun accept() {
-        every { authenticator.authenticate("t") } returns Either.Right(AuthenticatedUser("alice", "USER"))
+        every { authenticator.authenticate("t") } returns Either.Right(AuthenticatedUser("alice", "USER", expiresAt = Instant.MAX))
         every { members.findAllByUserId("alice") } returns ROOMS.map { ChatRoomMember("m-$it", "alice", it) }
     }
 

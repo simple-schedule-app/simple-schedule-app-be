@@ -87,6 +87,7 @@ services:
       DB_SCHEMA: ${GEEKCHAT_DB_SCHEMA:-geekchat}
       # 스키마는 geekchat의 Flyway가 만들고 바꾼다. 새 환경에서도 validate로 둔다
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${GEEKCHAT_DDL_AUTO:-validate}
+      # 지금 이미지는 읽지 않는다. 계정 병합 S5 전의 이미지로 되돌릴 때 필요해 S6까지 둔다(README 롤백)
       JWT_SECRET: ${GEEKCHAT_JWT_SECRET}
       # SSA가 서명한 토큰을 검증할 공개키. 개인키는 이 컨테이너에 두지 않는다
       SSA_PUBLIC_KEYS_PATH: /app/config/token-public.pem
@@ -98,11 +99,6 @@ services:
       # 동시에 못 담는다. app.frontend-origin-patterns에 바인딩되어 REST CORS와
       # WS 핸드셰이크 양쪽에 적용된다. 예: http://localhost:3000,https://*.vercel.app
       APP_FRONTEND_ORIGIN_PATTERNS: ${GEEKCHAT_FRONTEND_ORIGIN_PATTERNS:-}
-      OAUTH_CALLBACK_URL: ${GEEKCHAT_OAUTH_CALLBACK_URL:-http://localhost/chat/auth/callback}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
-      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
       AI_CHAT_PROVIDER: ${AI_CHAT_PROVIDER:-anthropic}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       JAVA_OPTS: "-XX:+UseG1GC -XX:MaxRAMPercentage=60.0 -XX:MaxMetaspaceSize=192m"

@@ -37,7 +37,7 @@ class SsaTokenVerifier(appProperties: AppProperties) {
         .requireIssuer("ssa")
         .build()
 
-    /** Only picks who checks the token; whoever it is checks the signature. */
+    /** Whether [token] claims to be one of SSA's. Says nothing about its signature. */
     fun isSsaToken(token: String): Boolean = try {
         String(Base64.getUrlDecoder().decode(token.substringBefore('.'))).contains("\"EdDSA\"")
     } catch (_: IllegalArgumentException) {
@@ -45,6 +45,12 @@ class SsaTokenVerifier(appProperties: AppProperties) {
     }
 
     fun verify(token: String): Either<ChatError, SsaIdentity> {
+        // Anyone can send any text here. That is no sign of a wrong key, so it does not belong among the warnings below.
+        if (!isSsaToken(token)) {
+            log.debug("ssa_token_refused reason=NotFromSsa")
+            return Either.Left(ChatError.InvalidToken())
+        }
+
         val claims = try {
             parser.parseSignedClaims(token).payload
         } catch (_: ExpiredJwtException) {

@@ -11,8 +11,8 @@ spring:
     lazy-initialization: false
 
   autoconfigure:
-    # Login checks users.password_hash itself (AuthService.login) and the filter chain has no form or basic
-    # login, so Boot's fallback in-memory user was never used; it only logged a generated password on each start.
+    # Nobody logs in here (tokens come from SSA) and the filter chain has no form or basic login, so Boot's fallback
+    # in-memory user would never be used; it only logged a generated password on each start.
     # A list property: a profile yml that sets it replaces this list instead of adding to it.
     exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
 
@@ -100,13 +100,8 @@ server:
       min-spare: 2
 
 app:
-  jwt:
-    # No default — prod MUST provide JWT_SECRET (>= 32 bytes) or the app fails to start.
-    secret: ${JWT_SECRET}
-    access-token-expiry: 15m
-    refresh-token-expiry-days: 14
   ssa:
-    # PEM file with SSA's public keys. Set but unreadable: the app does not start. Not set: SSA's tokens are refused.
+    # PEM file with SSA's public keys. Set but unreadable: the app does not start. Not set: every token is refused.
     public-keys-path: ${SSA_PUBLIC_KEYS_PATH:}
     # SSA's schema in this same database, to refuse another member's login id as a chat username. Set but not readable:
     # the app does not start. Not set: such a username is accepted.
@@ -116,11 +111,3 @@ app:
   # 담을 수 없어 분리한다. REST CORS(SecurityConfig)와 WS 핸드셰이크(WebSocketConfig)가
   # 같은 목록을 쓰며, 와일드카드(https://*.vercel.app)를 지원한다.
   frontend-origin-patterns: ${APP_FRONTEND_ORIGIN_PATTERNS:}
-  oauth:
-    callback-url: ${OAUTH_CALLBACK_URL:http://localhost:8080/auth/callback}
-    google:
-      client-id: ${GOOGLE_CLIENT_ID:}
-      client-secret: ${GOOGLE_CLIENT_SECRET:}
-    naver:
-      client-id: ${NAVER_CLIENT_ID:}
-      client-secret: ${NAVER_CLIENT_SECRET:}

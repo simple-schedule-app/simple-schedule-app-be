@@ -1,12 +1,11 @@
 package com.geekchat.server.integration
 
 import com.geekchat.server.auth.infrastructure.security.AccessTokenAuthenticator
-import com.geekchat.server.auth.infrastructure.security.AuthenticatedUser
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
-import com.geekchat.server.common.error.Either
 import com.geekchat.server.user.application.service.AccountUserService
 import com.geekchat.server.user.domain.model.User
 import com.geekchat.server.user.domain.repository.UserRepository
+import io.jsonwebtoken.Jwts
+import io.jsonwebtoken.security.Keys
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -38,6 +37,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Instant
+import java.util.Date
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
@@ -79,7 +79,6 @@ class SsaTokenIntegrationTest {
 
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var accountUsers: AccountUserService
-    @Autowired lateinit var geekChatTokens: JwtTokenProvider
     @Autowired lateinit var authenticator: AccessTokenAuthenticator
     @Autowired lateinit var transaction: TransactionTemplate
     @Autowired lateinit var jdbc: JdbcTemplate
@@ -206,14 +205,15 @@ class SsaTokenIntegrationTest {
         assertEquals(200, call("GET", "/auth/me", token).statusCode())
     }
 
-    // Without an expiry for the WebSocket: Android does not renew the token of a socket that was closed over it.
+    // As the chat server used to issue them itself, until S5: its own secret, and the chat user as the subject.
     @Test
-    fun `GeekChat's own tokens still work, and do not limit a WebSocket`() {
+    fun `GeekChat's own tokens are refused`() {
         val user = newUser()
-        val token = geekChatTokens.generateAccessToken(user.id, "USER")
+        val token = Jwts.builder().subject(user.id).claim("role", "USER").expiration(Date.from(Instant.now().plusSeconds(900)))
+            .signWith(Keys.hmacShaKeyFor("test-only-secret-with-at-least-32-characters".toByteArray())).compact()
 
-        assertEquals(user.id, me(token).get("id").asText())
-        assertEquals(Either.Right(AuthenticatedUser(user.id, "USER", expiresAt = null)), authenticator.authenticate(token))
+        assertEquals(401, call("GET", "/auth/me", token).statusCode())
+        assertEquals("INVALID_TOKEN", Client(token).frames.poll(5, TimeUnit.SECONDS)?.get("data")?.get("code")?.asText())
     }
 
     // ── WebSocket ──

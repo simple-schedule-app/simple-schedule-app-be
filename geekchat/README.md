@@ -17,7 +17,7 @@ Spring MVC + Virtual Threads(Java 21)로 비동기 프레임워크 없이 다수
 | Concurrency | Virtual Threads |
 | Database | MySQL 8.0 (utf8mb4) + JPA/Hibernate 6 |
 | WebSocket | Raw WebSocket (TextWebSocketHandler) |
-| Auth | JWT (jjwt) + Spring Security |
+| Auth | SSA가 발급한 JWT 검증 (jjwt) + Spring Security |
 | Architecture | Pragmatic Hexagonal |
 | Test | JUnit 5, MockK, H2 (MODE=MySQL), Testcontainers |
 | Deploy | Docker Compose + Nginx (TLS) |
@@ -57,6 +57,26 @@ curl http://localhost:8080/health
 docker compose -f docker-compose.dev.yml down
 ```
 
+### 로컬에서 로그인하기
+
+채팅 서버는 토큰을 만들지 않는다. SSA로 로그인해 받은 토큰을 쓰고, 두 서버가 같은 키 쌍을 봐야 한다. 로컬 SSA는 키 파일이 없으면 HS512로
+발급하고, 채팅은 그 토큰을 거부한다(401).
+
+```bash
+# 저장소 밖에 한 번만 만든다. 개인키를 커밋하지 않는다
+# macOS에 들어 있는 openssl(LibreSSL)은 ed25519를 모른다. "Algorithm ed25519 not found"면 Homebrew의 openssl로 한다
+mkdir -p ~/.ssa-local && cd ~/.ssa-local
+openssl genpkey -algorithm ed25519 -out token-private.pem
+openssl pkey -in token-private.pem -pubout -out token-public.pem
+```
+
+| 서버 | 환경변수 |
+|---|---|
+| SSA | `TOKEN_PRIVATEKEYPATH`(개인키 경로), `TOKEN_PUBLICKEYSPATH`(공개키 경로) |
+| 채팅 | `SSA_PUBLIC_KEYS_PATH`(공개키 경로), `PORT=8081`(둘 다 기본이 8080이라 겹친다) |
+
+채팅의 기동 로그에 `ssa_tokens_on`이 있고, 그 `keyIds`에 SSA의 `token_signing`이 남긴 `kid`가 있으면 맞다.
+
 > 3310 포트가 점유 중이면 `docker-compose.dev.yml`의 포트 매핑과 `DB_PORT`를 함께 바꾼다.
 
 ## Docker (production image)
@@ -64,8 +84,10 @@ docker compose -f docker-compose.dev.yml down
 프로덕션 스택(app + MySQL + Nginx/TLS)은 `docker-compose.yml` + `Dockerfile`을 사용한다.
 상세 배포 절차는 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), 빠른 참조는 [`deploy/README.md`](deploy/README.md).
 
+> 이 구성만으로는 아무도 로그인하지 못한다. 이 서버는 SSA가 발급한 토큰만 받는다. 운영 배포는 저장소 루트의 `deploy/README.md`를 따른다.
+
 ```bash
-cp .env.docker.example .env.docker   # 시크릿 채우기 (JWT_SECRET 필수)
+cp .env.docker.example .env.docker   # 시크릿 채우기
 docker compose --env-file .env.docker up -d --build
 ```
 
@@ -97,13 +119,9 @@ com.geekchat.server/
 
 | Variable | Required | Description |
 |---|---|---|
-| `JWT_SECRET` | **Yes (prod)** | ≥ 32 bytes. 미설정 시 prod 부팅 실패(fail-fast). local/test는 프로필이 자체 제공 |
-| `SSA_PUBLIC_KEYS_PATH` | prod | SSA 로그인 토큰을 검증할 공개키 PEM 파일. 비우면 SSA 토큰을 거부한다. 로컬에서 쓰려면 SSA와 같은 키 쌍을 만들어 양쪽에 준다(`deploy/README.md` §1) |
+| `SSA_PUBLIC_KEYS_PATH` | **Yes** | SSA 로그인 토큰을 검증할 공개키 PEM 파일. 비우면 뜨기는 하지만 모든 토큰을 거부한다 |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | prod | DB 접속 정보 |
 | `FRONTEND_URL` | No | CORS origin (default: http://localhost:3000) |
 | `FRONTEND_ORIGIN_PATTERNS` | No | 추가 CORS 패턴 (CSV, default: https://*.vercel.app) |
-| `OAUTH_CALLBACK_URL` | OAuth | 양 provider 공통 콜백 |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth | Google |
-| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | OAuth | Naver |
 | `PORT` | No | Server port (default: 8080) |
 | `SPRING_PROFILES_ACTIVE` | No | `local` / `dev` / `test` / 비움(prod) |

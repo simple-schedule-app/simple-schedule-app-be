@@ -220,8 +220,7 @@ nginx는 `proxy_read_timeout 3600s`로 잡아 뒀지만, **Cloudflare 엣지의 
 | 채팅 WS 하트비트 | 서버가 25초마다 ping을 보낸다. **터널을 거쳐 pong이 돌아오는지는 미확인.** 돌아오지 않으면 모든 연결이 길어야 약 85초마다 끊긴다. 개통 날 채팅에 연결해 아무것도 보내지 않고 3분 동안 유지되는지, `docker logs ssa-geekchat`에 `ws_heartbeat_closed`가 몰리지 않는지 본다 |
 | 방문자 주소 복원의 신뢰 대역 | nginx는 `172.16.0.0/12`에서 온 요청의 `CF-Connecting-IP`만 믿는다. 로컬에서는 확인했고(2026-12-22), **서버에서는 미확인.** 첫 배포 때 아래 "신뢰 대역 확인"을 한다 |
 | cloudflared 로그의 토큰 | nginx의 `/chat/ws` 로그에서는 채팅 토큰(`?token=`)을 뺐다. cloudflared는 nginx에 닿지 못한 요청의 목적지 주소를 `dest`로 남긴다(소스 `connection/quic_connection.go`의 "Request failed", 실측은 안 함). 배포 때 nginx가 재시작하는 순간 다시 붙는 연결이 해당한다. 개통 날 nginx를 잠깐 멈추고 가짜 토큰으로 연결해 `docker logs`로 확인하고, 찍히면 터널 전송 방식이나 로그 보관을 정한다 |
-| CORS | 웹 정식 출처가 정해져야 한다. 넣을 곳은 셋이다. `CORS_ALLOWED_ORIGINS`(SSA. `allowCredentials`라 와일드카드가 안 되고 정확한 출처만), `GEEKCHAT_FRONTEND_URL`(정식 출처. OAuth 귀환지이기도 하다), `GEEKCHAT_FRONTEND_ORIGIN_PATTERNS`(그 밖에 허용할 출처, 와일드카드 가능). GeekChat의 허용 목록은 뒤 둘의 합집합이다 |
-| OAuth 콜백 | 1차 범위(웹과 BE)에는 OAuth 진입점이 없어 막지 않는다. 공개 주소에서 OAuth를 쓰게 되면 `GEEKCHAT_OAUTH_CALLBACK_URL`을 `https://api.<도메인>/chat/auth/callback`으로 바꾸고, Google과 Naver 콘솔에도 같은 주소를 등록한다. 기본값은 `http://localhost/chat/auth/callback`이다 |
+| CORS | 웹 정식 출처가 정해져야 한다. 넣을 곳은 셋이다. `CORS_ALLOWED_ORIGINS`(SSA. `allowCredentials`라 와일드카드가 안 되고 정확한 출처만), `GEEKCHAT_FRONTEND_URL`(정식 출처), `GEEKCHAT_FRONTEND_ORIGIN_PATTERNS`(그 밖에 허용할 출처, 와일드카드 가능). GeekChat의 허용 목록은 뒤 둘의 합집합이다 |
 | 기존 `ports: 80:80` | 터널이 붙어도 nginx의 80 포트 노출은 그대로다. 서버가 공인 IP를 갖고 있다면 터널을 우회하는 경로가 남는다. 공인 IP 노출 여부를 확인하고, 노출돼 있으면 이 포트 매핑을 걷어낼지 판단해야 한다. **Oracle(공인 IP) 서버의 처분은 [README §1B](README.md)**: 지금은 매핑을 두고 보안 목록이 80을 막으며, 첫 배포 뒤 노출 확인으로 검증한다. `127.0.0.1`에만 묶는 변경은 후속 과제다 |
 
 마지막 항목이 보안상 가장 중요하다. **터널을 여는 것과 다른 경로를 닫는 것은 별개다.**
