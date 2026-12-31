@@ -1,8 +1,6 @@
 package com.geekchat.server.user.infrastructure.persistence.entity
 import com.geekchat.server.common.infrastructure.persistence.entity.BaseJpaEntity
 
-import com.geekchat.server.user.domain.model.AuthProvider
-import com.geekchat.server.user.domain.model.UserProvider
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -15,6 +13,7 @@ import jakarta.persistence.UniqueConstraint
 import java.time.Instant
 import java.util.UUID
 
+/** Not used any more, and kept only as long as its table, like RefreshTokenJpaEntity in :auth. */
 @Entity
 @Table(
     name = "user_provider",
@@ -29,7 +28,7 @@ class UserProviderJpaEntity(
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    var provider: AuthProvider = AuthProvider.GOOGLE,
+    var provider: Provider = Provider.GOOGLE,
 
     @Column(name = "provider_id", nullable = false)
     var providerId: String = "",
@@ -41,26 +40,5 @@ class UserProviderJpaEntity(
     updatedAt: Instant = Instant.now(),
 ) : BaseJpaEntity(id, createdAt, updatedAt) {
 
-    fun toDomain(): UserProvider = UserProvider(
-        id = id,
-        userId = user.id,
-        provider = provider,
-        providerId = providerId,
-        email = email,
-        createdAt = createdAt,
-        updatedAt = updatedAt,
-    )
-
-    companion object {
-        fun fromDomain(domain: UserProvider, userEntity: UserJpaEntity): UserProviderJpaEntity =
-            UserProviderJpaEntity(
-                id = domain.id,
-                user = userEntity,
-                provider = domain.provider,
-                providerId = domain.providerId,
-                email = domain.email,
-                createdAt = domain.createdAt,
-                updatedAt = domain.updatedAt,
-            )
-    }
+    enum class Provider { GOOGLE, NAVER }
 }

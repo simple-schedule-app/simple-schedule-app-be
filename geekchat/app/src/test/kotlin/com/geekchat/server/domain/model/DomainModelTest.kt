@@ -1,5 +1,4 @@
 package com.geekchat.server.domain.model
-import com.geekchat.server.auth.domain.model.RefreshToken
 import com.geekchat.server.room.domain.model.ChatRoom
 import com.geekchat.server.room.domain.model.ChatRoomMember
 import com.geekchat.server.room.domain.model.ChatRoomType
@@ -104,26 +103,6 @@ class DomainModelTest {
         assertNull(member.lastReadAt)
         val updated = member.withMarkReadAt(t1)
         assertEquals(t1, updated.lastReadAt)
-    }
-
-    // ── RefreshToken ──
-
-    @Test
-    fun `RefreshToken isExpired returns true for past date`() {
-        val token = RefreshToken(
-            id = "1", userId = "u1", token = "t",
-            expiresAt = Instant.now().minus(1, ChronoUnit.DAYS),
-        )
-        assertTrue(token.isExpired())
-    }
-
-    @Test
-    fun `RefreshToken isExpired returns false for future date`() {
-        val token = RefreshToken(
-            id = "1", userId = "u1", token = "t",
-            expiresAt = Instant.now().plus(14, ChronoUnit.DAYS),
-        )
-        assertFalse(token.isExpired())
     }
 
     // ── ChatRoom expiration ──

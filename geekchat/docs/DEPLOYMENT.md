@@ -1,5 +1,7 @@
 # Deployment Runbook — 배포 호스트
 
+> **지금은 쓸 수 없다.** 계정 병합 S5부터 이 서버는 SSA가 발급한 토큰만 받는다. SSA 없이 띄우면 아무도 로그인하지 못한다. 운영 배포는 저장소 루트의 `deploy/README.md`를 따른다. 아래의 JWT와 OAuth 설정은 읽지 않는다.
+
 > 실제 호스트 IP / SSH 유저 / WireGuard 엔드포인트는 PUBLIC repo 보안상
 > placeholder로 마스킹됨. 실제 값은 비공개 채널/로컬 메모 참조.
 

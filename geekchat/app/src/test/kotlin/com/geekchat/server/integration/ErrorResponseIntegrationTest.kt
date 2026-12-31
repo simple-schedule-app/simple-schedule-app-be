@@ -1,5 +1,9 @@
 package com.geekchat.server.integration
 
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -13,6 +17,8 @@ import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.userdetails.UserDetailsService
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.ObjectMapper
 import java.net.URI
@@ -44,7 +50,15 @@ class ErrorResponseIntegrationTest {
         @GetMapping("/test/error-response/admin-only")
         @PreAuthorize("hasRole('ADMIN')")
         fun adminOnly(): Map<String, String> = mapOf("ok" to "admin")
+
+        @PostMapping("/test/error-response/form")
+        fun form(@Valid @RequestBody form: Form): Map<String, String> = mapOf("ok" to form.username)
     }
+
+    data class Form(
+        @field:NotBlank @field:Pattern(regexp = "^[a-z]*$") val username: String = "",
+        @field:NotBlank @field:Size(max = 8) val password: String = "",
+    )
 
     private val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
 
@@ -70,8 +84,10 @@ class ErrorResponseIntegrationTest {
     }
 
     @Test
-    fun `login with an empty body returns 400 in the error contract naming both fields`() {
-        val message = assertContractBody(send("POST", "/auth/login", json = "{}"), 400, "Bad Request")
+    fun `an empty body returns 400 in the error contract naming both fields`() {
+        val message = assertContractBody(
+            send("POST", "/test/error-response/form", json = "{}", token = userToken("EmptyBody")), 400, "Bad Request",
+        )
 
         assertTrue("username" in message && "password" in message, "message=$message")
     }
@@ -79,18 +95,19 @@ class ErrorResponseIntegrationTest {
     @Test
     fun `validation message names the fields but never echoes the rejected values`() {
         val response = send(
-            "POST", "/auth/signup",
-            json = """{"username":"Bad Name!","password":"tiny7","nickname":"Tester"}""",
+            "POST", "/test/error-response/form",
+            json = """{"username":"Bad Name!","password":"far-too-long-7f3a"}""",
+            token = userToken("BadFields"),
         )
 
         val message = assertContractBody(response, 400, "Bad Request")
         assertTrue("username" in message && "password" in message, "message=$message")
-        assertFalse("Bad Name!" in response.body() || "tiny7" in response.body(), "body=${response.body()}")
+        assertFalse("Bad Name!" in response.body() || "far-too-long-7f3a" in response.body(), "body=${response.body()}")
     }
 
     @Test
     fun `unreadable json and a missing parameter return 400 in the error contract`() {
-        assertContractBody(send("POST", "/auth/login", json = "{"), 400, "Bad Request")
+        assertContractBody(send("PATCH", "/api/users/me/nickname", json = "{", token = userToken("BadJson")), 400, "Bad Request")
         assertContractBody(send("GET", "/api/users/search", token = userToken("SearchUser")), 400, "Bad Request")
     }
 
@@ -101,7 +118,7 @@ class ErrorResponseIntegrationTest {
 
     @Test
     fun `wrong method returns 405 in the error contract`() {
-        assertContractBody(send("GET", "/auth/login"), 405, "Method Not Allowed")
+        assertContractBody(send("GET", "/api/users/me/nickname", token = userToken("BadMethod")), 405, "Method Not Allowed")
     }
 
     @Test
@@ -127,7 +144,7 @@ class ErrorResponseIntegrationTest {
 
     @Test
     fun `no in-memory user store is created`() {
-        // Login checks users.password_hash itself; Boot's fallback in-memory user only logged a generated password.
+        // Nobody logs in here; Boot's fallback in-memory user only logged a generated password.
         assertTrue(applicationContext.getBeanNamesForType(UserDetailsService::class.java).isEmpty())
     }
 }

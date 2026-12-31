@@ -22,7 +22,7 @@ v1(NestJS)을 Kotlin/Spring Boot + JPA + Raw WebSocket으로 마이그레이션�
 | 프레임워크 | Spring Boot 4.1.0, Spring MVC, Spring Security |
 | 영속 | JPA / Hibernate 7, PostgreSQL (운영: Supabase 관리형, `geekchat` 스키마 / 로컬: postgres:16) |
 | WebSocket | Spring WebSocket (Raw, no STOMP) |
-| 인증 | JWT (jjwt 0.13.0), BCrypt (Spring Security) |
+| 인증 | SSA가 발급한 JWT를 공개키로 검증 (jjwt 0.13.0, Spring Security) |
 | 빌드 | Gradle 8.12 (Kotlin DSL) |
 | 테스트 | JUnit 5, MockK 1.13.12, H2(MODE=PostgreSQL), Testcontainers(PostgreSQL 16, Docker 필요) |
 | 배포 | Docker Compose, Nginx (TLS termination), Let's Encrypt |
@@ -50,19 +50,19 @@ geek-chat-server-v2/
     ├── main/
     │   ├── kotlin/com/geekchat/server/
     │   │   ├── domain/                ← 순수 Kotlin (JPA 의존 절대 금지)
-    │   │   │   ├── model/             ← User, ChatRoom, Message, ChatRoomMember, InviteLink, RefreshToken, UserProvider
+    │   │   │   ├── model/             ← User, ChatRoom, Message, ChatRoomMember, InviteLink
     │   │   │   ├── event/             ← ChatEvent sealed class
     │   │   │   └── error/             ← ChatError sealed + Either<L, R>
     │   │   ├── application/
-    │   │   │   ├── port/out/          ← Repository / WebSocketBroadcaster / OAuthClient 인터페이스
-    │   │   │   └── service/           ← AuthService, UserService, ChatRoomService, MessageService, InviteLinkService
+    │   │   │   ├── port/out/          ← Repository / WebSocketBroadcaster 인터페이스
+    │   │   │   └── service/           ← UserService, AccountUserService, ChatRoomService, MessageService, InviteLinkService
     │   │   ├── adapter/
     │   │   │   ├── in/web/            ← REST 컨트롤러 + DTO + ChatErrorMapping
     │   │   │   ├── in/websocket/      ← ChatWebSocketHandler, SessionManager, BroadcasterAdapter, EventListener
     │   │   │   └── out/persistence/   ← JPA 엔티티 + Spring Data + 어댑터
     │   │   └── infrastructure/
     │   │       ├── config/            ← AppProperties, SecurityConfig, WebSocketConfig
-    │   │       ├── security/          ← JwtTokenProvider, JwtAuthenticationFilter
+    │   │       ├── security/          ← AccessTokenAuthenticator, SsaTokenVerifier, JwtAuthenticationFilter
     │   │       └── scheduler/         ← Room/Message Expiration
     │   └── resources/
     │       └── application*.yml       ← default / local / dev / test
@@ -89,13 +89,11 @@ geek-chat-server-v2/
 
 | 용어 | 정의 | 코드 위치 |
 |---|---|---|
-| **User** | 채팅 사용자. `accountId`가 있으면 SSA 계정의 사용자다(계정 하나에 최대 한 명, `AccountUserService`가 첫 요청에서 만든다). 없으면 `passwordHash`(로컬) 또는 `UserProvider`(OAuth)를 가진 GeekChat 자체 가입자. `status: ACTIVE/WITHDRAWN`. | `domain/model/User.kt` |
-| **UserProvider** | OAuth 연동 정보. (provider, providerId) UNIQUE. 한 User에 여러 provider 가능. | `domain/model/UserProvider.kt` |
+| **User** | 채팅 사용자. SSA 계정(`accountId`) 하나에 최대 한 명이고, `AccountUserService`가 첫 요청에서 만든다. `email`과 `passwordHash`는 옛 자체 가입의 값이라 쓰지 않는다(S6에서 지운다). `status: ACTIVE/WITHDRAWN`. | `domain/model/User.kt` |
 | **ChatRoom** | 대화방. `type: DIRECT(1:1, 최대 2명) / GROUP(최대 100명)`. `expiresAt?` 있으면 임시 방. `lastMessageAt`은 `ChatRoomRepository.recordMessageAt`(필요한 컬럼만 UPDATE)으로만 옮긴다. | `domain/model/ChatRoom.kt` |
 | **ChatRoomMember** | (user, room) 멤버십. `lastReadAt`로 읽음 표시 추적. 이 값은 `ChatRoomMemberRepository.advanceLastReadAt`(조건부 UPDATE)으로만 옮긴다. | `domain/model/ChatRoomMember.kt` |
 | **Message** | 메시지. `clientMessageId` UUID 멱등성 키. `expiresAt?` 있으면 자동 삭제. | `domain/model/Message.kt` |
 | **InviteLink** | 8자 코드 초대 링크. TTL + 사용 횟수 제한. | `domain/model/InviteLink.kt` |
-| **RefreshToken** | 14일 opaque UUID. rotation 방식 (사용 즉시 삭제 → 재발급). | `domain/model/RefreshToken.kt` |
 | **ChatEvent** | 도메인 이벤트 sealed class. ApplicationEventPublisher로 발행 → ChatEventListener에서 WS 브로드캐스트. | `domain/event/ChatEvent.kt` |
 | **ChatError** | 모든 에러 타입 sealed class. 서비스 메서드는 `Either<ChatError, T>` 반환. | `domain/error/ChatError.kt` |
 | **Either** | 자체 구현 ROP 모나드 (Arrow 미사용). | `domain/error/Either.kt` |
@@ -107,7 +105,7 @@ geek-chat-server-v2/
 3. **JPA 엔티티는 `class` + `var`**. 도메인 모델은 `data class` + `val`. `with*` 메서드로 불변 업데이트.
 4. **Soft delete**: 메시지/방은 `@SQLRestriction("deleted_at IS NULL")`. **유저는 `status` enum 사용** (조인 깨짐 방지).
 5. **WebSocket 브로드캐스트**: `ApplicationEventPublisher.publishEvent(ChatEvent.X)` → `ChatEventListener` (`@TransactionalEventListener(AFTER_COMMIT)` + `@Async`)에서 처리. 트랜잭션 커밋 전 발송 방지. `RoomMemberJoined`(세션을 방에 등록)는 참여 응답 전에 끝나야 하므로 `@Async`를 붙이지 않는다. 이벤트는 트랜잭션 안에서 발행한다(밖에서 발행하면 조용히 버려진다).
-6. **principal = `users.id`**. 토큰은 두 종류이고 `AccessTokenAuthenticator` 하나가 REST와 WebSocket 모두에서 확인한다. SSA 토큰(Ed25519)은 `sub`가 SSA 계정 id라 `users.account_id`로 사용자를 찾고, 역할은 토큰이 아니라 `users.role`에서 읽는다. GeekChat 토큰(HMAC)은 `sub`가 `users.id`이고 계정 병합 S5에서 없앤다. JwtAuthenticationFilter가 userId(String)를 principal로 세팅. 컨트롤러에서 `@AuthenticationPrincipal userId: String`로 받음.
+6. **principal = `users.id`**. 토큰은 SSA가 발급한 것 하나이고 `AccessTokenAuthenticator`가 REST와 WebSocket 모두에서 확인한다. 토큰(Ed25519)의 `sub`가 SSA 계정 id라 `users.account_id`로 사용자를 찾고, 역할은 토큰이 아니라 `users.role`에서 읽는다. JwtAuthenticationFilter가 userId(String)를 principal로 세팅. 컨트롤러에서 `@AuthenticationPrincipal userId: String`로 받음.
 7. **`@field:NotBlank`/`@field:Pattern`**으로 request DTO 검증. Bean Validation 사용.
 8. **멱등성**: 메시지 전송은 `clientMessageId` UNIQUE 제약 + 사전 조회 + 저장(`INSERT ... ON CONFLICT DO NOTHING`) 3중 방어. 첫 전송이 끝나기 전에 온 재시도는 저장에서 걸러 첫 메시지를 돌려준다. 저장이 중복 오류로 실패하게 두면 PostgreSQL에서는 트랜잭션 전체가 중단되어 다시 조회할 수 없다.
 9. **테스트 작성 시**: 단위는 MockK, 통합은 `@SpringBootTest @ActiveProfiles("test", "dev")` + H2(MODE=PostgreSQL). 로그인이 필요하면 `GET /auth/dev-login?name=X`로 토큰을 얻는다. 테스트 소스에만 있는 대역이다(`support/TestLogin.kt`). H2가 운영과 다르게 답하는 것(오류 문구, 거부하는 글자)은 `DbErrorLogPrivacyTest`처럼 프로필 없이 Testcontainers PostgreSQL에 붙인다.
@@ -122,7 +120,7 @@ geek-chat-server-v2/
 
 # 테스트
 ./gradlew test                       # 전체 테스트 (현재 91개)
-./gradlew test --tests "*AuthServiceTest*"
+./gradlew test --tests "*SsaTokenIntegrationTest*"
 
 # 로컬 실행 (local 프로필 — 자기완결: datasource+secret 포함, env 불필요)
 docker compose -f docker-compose.dev.yml up -d          # PostgreSQL 16 (host 5433)
@@ -157,24 +155,19 @@ docker compose down
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | localhost/5432/postgres/(없음)/(없음) | 앱이 읽는 DB 자격증명 (local 프로필은 5433/geekchat/geekchat/geekchat) |
 | `DB_SCHEMA` / `DB_SSLMODE` | geekchat / require | 접속 스키마와 SSL 모드 |
 | `DB_ROOT_PASSWORD` | (없음) | 옛 `docker-compose.yml`의 mysql 서비스만 사용 |
-| `JWT_SECRET` | dev fallback | ≥32자. GeekChat 자체 토큰용 |
-| `SSA_PUBLIC_KEYS_PATH` | (없음) | SSA 토큰을 검증할 공개키 PEM 파일 경로. 비우면 SSA 토큰을 거부하고, 파일을 읽지 못하면 기동하지 않는다 |
+| `SSA_PUBLIC_KEYS_PATH` | (없음) | SSA 토큰을 검증할 공개키 PEM 파일 경로. 비우면 모든 토큰을 거부하고, 파일을 읽지 못하면 기동하지 않는다 |
 | `SSA_DB_SCHEMA` | (없음) | 같은 DB에 있는 SSA의 스키마 이름. 채팅 아이디를 바꿀 때 다른 회원의 로그인 아이디(`account.username`)인지 본다. 비우면 보지 않고, 읽지 못하면 기동하지 않는다 |
 | `FRONTEND_URL` | http://localhost:3000 | CORS origin (단일) |
 | `FRONTEND_ORIGIN_PATTERNS` | https://*.vercel.app | 추가 origin 패턴 (CSV) |
-| `OAUTH_CALLBACK_URL` | http://localhost:8080/auth/callback | 양 provider 공통 콜백 |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google Cloud Console 발급 |
-| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | — | Naver Developers 발급 |
 
 ## 10. v1과의 관계
 
 - v1(`~/Work/geek-chat/geek-chat-server/`)은 NestJS + MikroORM + Socket.io. **수정 금지**.
-- v1 OAuth 흐름은 v2 트랙 B에서 포팅 중. v1의 `auth.controller.ts:259-317`이 token-exchange 로직, `auth.service.ts:56-135`가 3-tier 매칭 로직의 기준 코드.
 - DB 스키마는 호환되도록 설계되었으나 v1↔v2 간 데이터 마이그레이션은 필요 없음 (별도 인프라).
 
 ## 11. 자주 보는 파일 (북마크)
 
-- 인증: `infrastructure/security/AccessTokenAuthenticator.kt`(토큰 확인), `SsaTokenVerifier.kt`, `JwtTokenProvider.kt`, `application/service/AuthService.kt`, `infrastructure/config/SecurityConfig.kt`
+- 인증: `infrastructure/security/AccessTokenAuthenticator.kt`(토큰 확인), `SsaTokenVerifier.kt`, `application/service/AccountUserService.kt`(첫 요청의 사용자 생성), `infrastructure/config/SecurityConfig.kt`
 - 채팅: `application/service/ChatRoomService.kt`, `MessageService.kt`
 - WebSocket: `adapter/in/websocket/ChatWebSocketHandler.kt`, `ChatEventListener.kt`
 - 영속: `adapter/out/persistence/entity/*.kt`, `adapter/out/persistence/adapter/*.kt`

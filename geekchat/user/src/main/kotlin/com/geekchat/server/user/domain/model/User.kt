@@ -36,20 +36,11 @@ data class User(
         return copy(nickname = name, updatedAt = Instant.now())
     }
 
-    fun withPassword(hash: String): User =
-        copy(passwordHash = hash, updatedAt = Instant.now())
-
-    fun withRole(role: UserRole): User =
-        copy(role = role, updatedAt = Instant.now())
-
-    fun isAdmin(): Boolean = role == UserRole.ADMIN
-
-    fun hasPassword(): Boolean = passwordHash != null
-
     fun isActive(): Boolean = status == UserStatus.ACTIVE
 
     /**
-     * Anonymizes the user for withdrawal:
+     * Anonymizes the user for withdrawal. Nothing calls it now: chat's own withdrawal is closed, and SSA's, which will,
+     * is not there yet (M13 of docs/plans/account-full-merge.md).
      * - Clears identifying fields (email, profileImageUrl, passwordHash)
      * - Replaces nickname with a deterministic placeholder
      * - Sets status to WITHDRAWN (login blocked)

@@ -272,7 +272,7 @@ sudo chmod 700 /opt/ssa/secrets
    SELECT tableowner FROM pg_tables WHERE schemaname = 'geekchat' AND tablename = 'users';
    ```
 6. **토큰 키(Ed25519)가 들어간 첫 배포 전에 한 번.** 서버의 `/opt/ssa/secrets/`에 `token-private.pem`과 `token-public.pem`이 파일로 있는지 본다. 없으면 §1대로 만든다. 없이 배포하면 옛 컨테이너가 내려간 뒤 새 앱이 기동하지 못한다. 같은 배포부터 `.env`의 `JWT_SECRET`은 비워 둔다.
-7. **채팅이 SSA 토큰을 받는 첫 배포 직전, 그리고 Web의 채팅 자동 가입(브리지)을 끈 직후에 한 번씩** (SQL Editor, 읽기만). SSA 계정에 연결되지 않은 채팅 사용자 수다. 0이어야 한다. 0이 아니면 그 회원의 첫 SSA 토큰 요청이 username이 빈 새 채팅 사용자를 만들고 이전 방이 보이지 않으므로, 먼저 [계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-2로 연결한다.
+7. **채팅이 SSA 토큰을 받는 첫 배포 직전과 직후에 한 번씩** (SQL Editor, 읽기만). 채팅 자체 가입을 닫는 변경(계정 병합 S5)이 같은 배포에 들어가므로, 직후의 수는 그 뒤로 늘지 않는다. SSA 계정에 연결되지 않은 채팅 사용자 수다. 0이어야 한다. 0이 아니면 그 회원의 첫 SSA 토큰 요청이 username이 빈 새 채팅 사용자를 만들고 이전 방이 보이지 않으므로, 먼저 [계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-2로 연결한다.
    ```sql
    SELECT count(*) FROM geekchat.users WHERE account_id IS NULL AND status = 'ACTIVE';
    ```
@@ -305,6 +305,7 @@ docker logs ssa-geekchat 2>&1 | grep -iE 'flyway|DbMigrate|DbBaseline'
 #    1이 SQL이거나 이 테이블이 없으면 운영의 geekchat 스키마가 아닌 곳에 붙은 것이다. GEEKCHAT_DB_* 를 확인한다
 #    V2의 `column "account_id" ... already exists, skipping` 경고는 정상이다(SSA V5가 이미 더했다)
 #    V2가 실패하면 geekchat이 재시작을 반복한다. geekchat만 이전 이미지로 되돌리고 nginx를 다시 띄운다(SSA까지 되돌리지 않는다)
+#    재시작을 멈추려는 것이고, 채팅은 고쳐서 다시 배포할 때까지 쓸 수 없다(이전 이미지는 SSA 토큰을 받지 않는다. 아래 롤백)
 #      IMAGE_TAG=<이전 성공 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d --no-deps geekchat && docker restart ssa-nginx
 
 #    다른 회원의 로그인 아이디 검사가 켜졌는지. 기대: ssa_login_id_check_on schema=ssa
@@ -355,6 +356,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost/lectures/search?keywor
 > ```
 
 ### 롤백
+
+**채팅 자체 로그인을 닫기 전(계정 병합 S5 전)의 geekchat 이미지로 되돌릴 때는** `.env`에 `GEEKCHAT_JWT_SECRET`(32바이트 이상)이 있는지 본다. 없으면 그 이미지는 기동하지 않는다. **기동해도 채팅은 되지 않을 수 있다.** 두 앱은 SSA 토큰을 보내는데, main에서 만든 지금까지의 geekchat 이미지에는 그 토큰을 받는 코드(S3)가 없어 모두 401이다. 그래서 채팅의 문제는 되돌리지 말고 앞으로 고쳐 다시 배포한다. 앱만 S4 전 판으로 되돌려도 채팅에 로그인하지 못한다. SSA(로그인, 수강)는 어느 쪽이든 영향을 받지 않는다.
 
 **토큰 키(Ed25519)가 들어가기 전의 이미지로 되돌릴 때는 `.env`의 `JWT_SECRET`을 먼저 채운다**(만드는 명령은 `.env.example`). 그 이미지는 이 값이 없으면 기동하지 않는다. 되돌린 뒤에는 모두 다시 로그인한다.
 

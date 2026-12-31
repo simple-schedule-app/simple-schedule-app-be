@@ -16,6 +16,9 @@ class UserService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    fun getUser(userId: String): Either<ChatError, User> =
+        userRepository.findById(userId)?.let { Either.Right(it) } ?: Either.Left(ChatError.UserNotFound(userId))
+
     fun searchUsers(query: String, currentUserId: String): Either<ChatError, List<User>> {
         if (query.isBlank()) {
             return Either.Right(emptyList())

@@ -47,8 +47,8 @@ dependencies {
 }
 
 // Local dev convenience: `./gradlew :app:bootRun` (and IDE bootRun) default to the
-// self-contained `local` profile (MySQL on 3310 + dev secret) so it runs without remembering
-// a profile arg. Production runs the bootJar with JWT_SECRET + profile set via env, not bootRun.
+// self-contained `local` profile (datasource included) so it runs without remembering
+// a profile arg. Production runs the bootJar configured by env, not bootRun.
 // Override locally with: ./gradlew :app:bootRun --args='--spring.profiles.active=dev'
 tasks.named<BootRun>("bootRun") {
     args("--spring.profiles.active=local")

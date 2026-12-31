@@ -1,5 +1,9 @@
 # Deploy — Render (free) + Supabase (free Postgres)
 
+> **No longer usable on its own.** Since S5 of the account merge this server only takes tokens issued by SSA, so nobody can
+> log in without one. Production follows `deploy/README.md` in the repository root. The JWT and OAuth settings below are
+> not read any more.
+
 Free-tier deployment of the GeekChat v2 backend: the app runs as a **Render Docker web service**
 and talks to a **Supabase managed Postgres**. This replaces the VPN-internal friend-cloud path
 (`docker-compose.yml` + `deploy/nginx.conf` + `docs/DEPLOYMENT.md`), which is kept for reference.

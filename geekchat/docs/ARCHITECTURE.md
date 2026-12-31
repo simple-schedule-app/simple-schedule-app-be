@@ -25,7 +25,7 @@
                                    ▲
                                    │ implements port/out
                     ┌──────────────┴───────────────────┐
-                    │  adapter/out (Persistence, OAuth)│
+                    │  adapter/out (Persistence)       │
                     └──────────────────────────────────┘
                                    │
                     ┌──────────────▼───────────────────┐
@@ -103,7 +103,8 @@ service.action()                    ChatEventListener
 
 ## 5. 인증 플로우
 
-### 5.0 SSA 로그인 토큰 (계정 병합 S3)
+토큰은 SSA만 발급한다. 채팅 자체의 가입, 로그인, OAuth, 토큰 갱신은 계정 병합 S5에서 없앴다.
+
 ```
 SSA POST /login → accessToken (Ed25519 서명, sub = ssa.account.id, username, iss = ssa, 24h)
 
@@ -114,48 +115,7 @@ SSA POST /login → accessToken (Ed25519 서명, sub = ssa.account.id, username,
   → principal = users.id
 ```
 SSA의 테이블은 `account`의 `id`와 `username`만, 읽기로만 본다(`SsaAccountRepository`: 채팅 아이디를 바꿀 때 다른 회원의 로그인 아이디인지 확인).
-이 서버에는 공개키만 있어 SSA 토큰을 만들 수 없다. 아래 5.1과 5.2의 자체 토큰은 S5에서 없앤다.
-
-### 5.1 일반 로그인
-```
-POST /auth/signup {username, password, nickname, email?}
-  ↓ validate, BCrypt hash
-  ↓ User.save(passwordHash)
-  ↓ JWT access (15m) + refresh (14d, DB)
-  → {accessToken, refreshToken}
-
-POST /auth/login {username, password}
-  ↓ User.findByUsername
-  ↓ status == ACTIVE 확인
-  ↓ BCrypt.matches
-  → {accessToken, refreshToken}
-
-POST /auth/withdraw  (auth)
-  ↓ user.anonymize()
-  ↓ UserProvider.deleteAllByUserId
-  ↓ RefreshToken.deleteAllByUserId
-  → 200
-```
-
-### 5.2 OAuth + 닉네임 후설정 (Deferred User Creation)
-```
-GET /auth/google                 → 302 to https://accounts.google.com/...
-  Google → GET /auth/callback?code=xxx&state=google
-    ↓ exchange code for access_token
-    ↓ fetch profile (id, email, name, picture)
-    ↓ AuthService.oauthCallback(profile):
-       (a) UserProvider.findByProviderAndProviderId(GOOGLE, id)
-           → 있으면 LoggedIn(tokens)
-       (b) UserProvider.findByEmail(email)
-           → 있으면 LinkingRequired(linkToken, existingNickname, newProvider)
-       (c) 없으면 SignupRequired(signupToken, suggestedNickname)
-    ↓ 302 to FRONTEND_URL/auth/{success|oauth-link|oauth-complete}#...
-  Frontend strips hash, calls API:
-    /auth/oauth/complete-signup {signupToken, nickname}
-       → Create User + UserProvider, return tokens
-    /auth/link-provider {linkToken, confirm: true|false}
-       → Add provider OR fall through to signup-required
-```
+이 서버에는 공개키만 있어 토큰을 만들 수 없다.
 
 ## 6. WebSocket 세션 관리
 
@@ -210,8 +170,6 @@ fun handle(...): ResponseEntity<*> =
 
 | 메서드 | 트랜잭션 | 비고 |
 |---|---|---|
-| `AuthService.devLogin` | `@Transactional` | User + UserProvider + RefreshToken 생성 |
-| `AuthService.refreshToken` | `@Transactional` | rotation: 삭제 + 발급 |
 | `MessageService.sendMessage` | `@Transactional` | 메시지 + 방 lastMessageAt + 발신자 lastReadAt + 이벤트. 방이 그사이 만료됐으면 전부 롤백 |
 | `MessageService.markAsRead` | `@Transactional` | 멤버 lastReadAt(조건부 UPDATE) + burn 삭제 + 이벤트 |
 | `ChatRoomService.createRoom` | `@Transactional` | 방 + 멤버 + 이벤트 |
@@ -239,6 +197,6 @@ Controller @AuthenticationPrincipal userId: String
 ```
 
 `SecurityConfig.kt`:
-- `/auth/me`, `/auth/withdraw`, `/api/**` → 인증 필요
-- `/auth/**` (그 외), `/health`, `/ws/**` → permitAll
+- `/auth/me`, `/api/**` → 인증 필요
+- `/auth/**` (그 외), `/health`, `/ws/**` → permitAll. `/auth/` 아래에 남은 경로는 `/auth/me`뿐이고, 닫은 경로가 401이 아니라 404로 답하게 열어 둔다
 - 인증 실패 시 `HttpStatusEntryPoint(401)` (403이 아님)
