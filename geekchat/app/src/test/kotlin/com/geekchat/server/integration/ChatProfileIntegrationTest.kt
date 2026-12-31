@@ -1,6 +1,5 @@
 package com.geekchat.server.integration
 
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
 import com.geekchat.server.chat.application.service.MessageService
 import com.geekchat.server.common.error.ChatError
 import com.geekchat.server.common.error.Either
@@ -75,7 +74,6 @@ class ChatProfileIntegrationTest {
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var userService: UserService
     @Autowired lateinit var messages: MessageService
-    @Autowired lateinit var geekChatTokens: JwtTokenProvider
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var transaction: TransactionTemplate
 
@@ -257,8 +255,8 @@ class ChatProfileIntegrationTest {
         val loginId = member().loginId
         val user = users.save(User(id = UUID.randomUUID().toString(), nickname = "Unlinked"))
 
-        assertEquals(409, setUsername(geekChatTokens.generateAccessToken(user.id, "USER"), loginId).status)
-        assertEquals(200, setUsername(geekChatTokens.generateAccessToken(user.id, "USER"), "free_${loginId}").status)
+        assertEquals(Either.Left(ChatError.UsernameAlreadyTaken(loginId)), userService.setUsername(user.id, loginId))
+        assertEquals("free_$loginId", userService.setUsername(user.id, "free_$loginId").getOrNull()?.username)
     }
 
     // The rule is about changing: a username that got there earlier is left alone (docs/plans/chat-profile-name.md 8).

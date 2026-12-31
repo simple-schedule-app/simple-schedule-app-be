@@ -1,6 +1,5 @@
 package com.geekchat.server.integration
 
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
 import com.geekchat.server.chat.application.service.MessageService
 import com.geekchat.server.chat.domain.event.MessageRead
 import com.geekchat.server.chat.domain.model.Message
@@ -11,6 +10,7 @@ import com.geekchat.server.room.domain.model.ChatRoomType
 import com.geekchat.server.room.domain.repository.ChatRoomMemberRepository
 import com.geekchat.server.room.domain.repository.ChatRoomRepository
 import com.geekchat.server.room.infrastructure.scheduler.RoomExpirationScheduler
+import com.geekchat.server.support.chatTokenFor
 import com.geekchat.server.user.domain.model.User
 import com.geekchat.server.user.domain.repository.UserRepository
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.event.ApplicationEvents
@@ -74,13 +75,14 @@ class ReadPositionIntegrationTest {
     @Autowired lateinit var rooms: ChatRoomRepository
     @Autowired lateinit var members: ChatRoomMemberRepository
     @Autowired lateinit var users: UserRepository
-    @Autowired lateinit var tokens: JwtTokenProvider
+    @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var transaction: TransactionTemplate
     @Autowired lateinit var mockMvc: MockMvc
     @Autowired lateinit var objectMapper: ObjectMapper
     @Autowired lateinit var events: ApplicationEvents
 
     private val me by lazy { newUser() }
+    private val myToken by lazy { jdbc.chatTokenFor(me) }
     private val peer by lazy { newUser() }
 
     private fun newUser(): String = users.save(User(id = UUID.randomUUID().toString(), nickname = "Reader")).id
@@ -108,7 +110,7 @@ class ReadPositionIntegrationTest {
     )
 
     private fun roomInMyList(roomId: String): JsonNode {
-        val body = mockMvc.get("/api/rooms") { header("Authorization", "Bearer ${tokens.generateAccessToken(me, "USER")}") }
+        val body = mockMvc.get("/api/rooms") { header("Authorization", "Bearer $myToken") }
             .andExpect { status { isOk() } }
             .andReturn().response.contentAsString
         return objectMapper.readTree(body).first { it.get("id").asText() == roomId }

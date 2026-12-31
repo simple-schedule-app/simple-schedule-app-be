@@ -37,7 +37,7 @@ class SecurityConfig(
                 auth
                     // authenticated endpoints under /auth
                     .requestMatchers("/auth/me", "/auth/withdraw").authenticated()
-                    // public auth endpoints (signup/login/oauth/refresh/logout/dev-login/...)
+                    // public auth endpoints (signup/login/oauth/refresh/logout/...)
                     .requestMatchers("/auth/**").permitAll()
                     // utilities
                     .requestMatchers("/health").permitAll()

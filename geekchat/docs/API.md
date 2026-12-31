@@ -110,12 +110,6 @@ OAuth 후 닉네임 입력 완료.
   - `id`는 채팅 사용자 id다. SSA의 `memberId`와 다르다. 메시지의 `senderId`와 비교할 때 이 값을 쓴다.
 - **Errors**: 401
 
-### 1.11 [DEV] GET /auth/dev-login?name=X
-- **Profile**: `dev` 활성화 시만
-- **Auth**: 없음
-- **Response 200**: `{ "accessToken", "refreshToken", "message": "Logged in as X" }`
-- **Errors**: 404 (prod), 400 (name 누락)
-
 ## 2. Users
 
 ### 2.1 [USER] GET /api/users/search?q=X

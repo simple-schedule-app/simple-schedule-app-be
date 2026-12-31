@@ -110,7 +110,7 @@ geek-chat-server-v2/
 6. **principal = `users.id`**. 토큰은 두 종류이고 `AccessTokenAuthenticator` 하나가 REST와 WebSocket 모두에서 확인한다. SSA 토큰(Ed25519)은 `sub`가 SSA 계정 id라 `users.account_id`로 사용자를 찾고, 역할은 토큰이 아니라 `users.role`에서 읽는다. GeekChat 토큰(HMAC)은 `sub`가 `users.id`이고 계정 병합 S5에서 없앤다. JwtAuthenticationFilter가 userId(String)를 principal로 세팅. 컨트롤러에서 `@AuthenticationPrincipal userId: String`로 받음.
 7. **`@field:NotBlank`/`@field:Pattern`**으로 request DTO 검증. Bean Validation 사용.
 8. **멱등성**: 메시지 전송은 `clientMessageId` UNIQUE 제약 + 사전 조회 + 저장(`INSERT ... ON CONFLICT DO NOTHING`) 3중 방어. 첫 전송이 끝나기 전에 온 재시도는 저장에서 걸러 첫 메시지를 돌려준다. 저장이 중복 오류로 실패하게 두면 PostgreSQL에서는 트랜잭션 전체가 중단되어 다시 조회할 수 없다.
-9. **테스트 작성 시**: 단위는 MockK, 통합은 `@SpringBootTest @ActiveProfiles("test", "dev")` + H2(MODE=PostgreSQL). H2가 운영과 다르게 답하는 것(오류 문구, 거부하는 글자)은 `DbErrorLogPrivacyTest`처럼 프로필 없이 Testcontainers PostgreSQL에 붙인다.
+9. **테스트 작성 시**: 단위는 MockK, 통합은 `@SpringBootTest @ActiveProfiles("test", "dev")` + H2(MODE=PostgreSQL). 로그인이 필요하면 `GET /auth/dev-login?name=X`로 토큰을 얻는다. 테스트 소스에만 있는 대역이다(`support/TestLogin.kt`). H2가 운영과 다르게 답하는 것(오류 문구, 거부하는 글자)은 `DbErrorLogPrivacyTest`처럼 프로필 없이 Testcontainers PostgreSQL에 붙인다.
 10. **로그에 메시지 content 포함 시**: `// TODO: Remove content from log before production` 주석 필수.
 
 ## 7. 빌드/실행/테스트 명령

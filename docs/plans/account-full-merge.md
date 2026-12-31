@@ -1,6 +1,6 @@
 # 계정 전체 병합 계획: GeekChat 계정을 SSA 통합 계정(account)으로
 
-- 상태: **S1 구현(2026-12-28), S2 완료(2026-12-29), S3 구현(2026-12-29, 배포 전)**. 2026-12-06 작성. 1절의 "지금 상태"는 작성 시점의 것이다
+- 상태: **S1 구현(2026-12-28), S2 완료(2026-12-29), S3 구현(2026-12-29, 배포 전), S4 진행 중(Android 완료, Web 셋 중 둘 완료, 2026-12-30), S5 진행 중(2026-12-31 오너 승인, 10절)**. 2026-12-06 작성. 1절의 "지금 상태"는 작성 시점의 것이다
 - 근거 결정: 오너 결정 2026-12-05. GeekChat 계정을 SSA 통합 회원 계정으로 전체 병합하고, 공개 출시 전에 develop에서 진행한다. 범위는 계정과 토큰만이고, SSA가 유일한 토큰 발급자, geekchat은 별도 컨테이너로 남아 SSA 토큰을 검증만 한다. GeekChat 자체 가입, 로그인, refresh, OAuth(Google, Naver)는 닫는다
 - 관련: [ADR-0006](../adr/0006-identity-unification.md)(이 계획이 결정 7을 대체하고 결정 4, 9를 다시 연다), [ADR-0005](../adr/0005-auth-hardening.md), ADR-0003 Stage 4
 
@@ -11,7 +11,7 @@
 3. **geekchat 쪽 사용자**: FK는 지금처럼 `users.id`(UUID)에 둔다. 요청마다 `users.account_id = sub`로 사용자를 찾고, 없으면 첫 요청에서 행을 만든다(JIT). 그러려면 `users.account_id`에 UNIQUE가 먼저 필요하다(M3, M6, M8).
 4. **데이터**: V5는 한 번만 돌았다. 그 뒤 Web 브리지와 Android 채팅 가입이 만든 사용자는 `account_id`가 비어 있다. 오너가 건수 SQL(§2 M9)을 돌린 뒤 연결할 것과 은퇴시킬 것을 정한다.
 5. **전환기(ADR-0006 미결 2)**: 실사용자가 없으면 0으로 둘 수 있다. 단 Web은 따로 배포되므로 "0"은 한 릴리스 창 안의 순서(geekchat 두 토큰 수용 → Web 전환 → 옛 경로 닫기)로 실현한다(M1).
-6. **기존 테스트**: geekchat 인증을 닫으면 기존 테스트 파일 10개가 깨진다. 대체 하네스를 제안하고 한 번에 승인을 받는다(M12).
+6. **기존 테스트**: geekchat 인증을 닫으면 기존 테스트 파일 13개가 깨진다(2개 삭제, 11개 수정. 2026-12-30에 다시 셌다). 대체 하네스를 제안하고 한 번에 승인을 받는다(M12).
 
 오너가 정할 것은 §7 표에 모았다.
 
@@ -252,29 +252,39 @@ ORDER BY 1;
 | `POST /auth/signup`, `POST /auth/login` | 닫음(코드 삭제) |
 | `GET /auth/google`, `GET /auth/naver`, `GET /auth/callback`, `POST /auth/link-provider`, `POST /auth/oauth/complete-signup` | 닫음. OAuth 클라이언트 설정과 시크릿도 배포 환경에서 뺀다 |
 | `POST /auth/refresh`, `POST /auth/logout` | 닫음. GeekChat refresh 토큰은 쓸모가 없어진다 |
-| `POST /auth/withdraw` | 닫음. 탈퇴는 SSA로 옮겨야 하는데 SSA에는 아직 탈퇴가 없다(ADR-0006 P3). 그동안 탈퇴 수단이 없다는 공백을 기록한다 |
+| `POST /auth/withdraw` | 닫음(M13). 탈퇴는 SSA로 옮겨야 하는데 SSA에는 아직 탈퇴가 없다(ADR-0006 P3). 그동안 탈퇴 수단이 없다는 공백을 기록한다 |
 | `GET /auth/dev-login`(dev, local 프로필) | 삭제. geekchat이 토큰을 만들 수 없게 된다. 테스트는 M12 하네스로 |
-| `GET /auth/me` | 남김. 두 앱이 내 id와 닉네임을 여기서 읽는다(Web `lib/api/chat-auth.ts:37-39`, Android `ChatApi.kt:27`). 이름 정리는 나중 |
+| `GET /auth/me` | 남김. 두 앱이 내 id와 닉네임을 여기서 읽는다(Web `lib/api/chat-auth.ts:37-39`, Android `ChatApi.kt:19`). 이름 정리는 나중 |
 | `/api/**`, `/ws` | 남김. 인증만 SSA 토큰으로 바뀐다 |
-| 테이블 `refresh_token`, `user_provider` | 코드에서 쓰지 않게 하고, 삭제는 되돌릴 수 없으므로 마지막 단계에서 별도 승인 |
-| 환경변수 `GEEKCHAT_JWT_SECRET` | 옛 토큰 수용을 닫은 뒤 제거. SSA의 `JWT_SECRET`은 S3부터 서명에 쓰지 않는다. 옛 토큰의 검증용으로만 남고, 새 서버에서는 비워 둔다 |
+| 테이블 `refresh_token`, `user_provider`, 컬럼 `users.email`, `users.password_hash` | 읽고 쓰는 코드는 지우고 JPA 엔티티의 매핑만 S6까지 남긴다. 엔티티를 먼저 지우면 마이그레이션이 만든 스키마와 달라져 `FlywayNewDatabaseTest`가 실패한다. 삭제는 되돌릴 수 없으므로 S6에서 별도 승인 |
+| 환경변수 `GEEKCHAT_JWT_SECRET` | S5의 앱은 읽지 않지만 compose와 서버 `.env`에는 S6까지 남긴다. S5 전 이미지는 이 값(32바이트 이상)이 없으면 기동하지 않아, 먼저 지우면 되돌릴 수 없다. SSA의 `JWT_SECRET`은 S3부터 서명에 쓰지 않는다. 옛 토큰의 검증용으로만 남고, 새 서버에서는 비워 둔다 |
 
 ### M12. 기존 테스트 수정 승인 요청
 
-geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은 경로와 클래스 이름 grep으로 찾은 것이라, 구현 때 전체 테스트 실행으로 빠진 파일이 없는지 확정한다. 테스트 파일은 승인 없이 고치지 않으므로, 대체 방식과 함께 한 번에 승인을 받는다. 목록 밖의 파일이 더 깨지면 그 파일도 다시 승인을 받는다.
+geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. develop `cab30ef2`에서 다시 셌다(2026-12-30). 지울 클래스에 표시를 달아 컴파일해서 쓰는 파일을 뽑고, 닫을 경로는 문자열로 찾았다. **오너가 이 목록을 승인했다(2026-12-31).** 목록 밖의 파일이 더 깨지면 다시 묻는다. S3 때 승인된 테스트 수정과는 다른 승인이다.
 
-| 파일(`geekchat/app/src/test/kotlin/com/geekchat/server/`) | 의존 | 제안 |
-|---|---|---|
-| `integration/AuthIntegrationTest.kt` | dev-login, `/auth/me`, `/auth/refresh`, `/auth/logout` | refresh, logout 검사는 경로와 함께 삭제. `/auth/me`는 테스트 토큰으로 유지 |
-| `integration/RoomIntegrationTest.kt`, `InviteLinkIntegrationTest.kt`, `RoomHateoasTest.kt`, `WebSocketIntegrationTest.kt` | dev-login으로 토큰 획득 | 토큰 획득만 테스트 헬퍼로 바꾼다. 검증 내용은 그대로 |
-| `integration/AdminGatingIntegrationTest.kt`, `AiChatGatingTest.kt` | dev-login(admin) | 헬퍼로 토큰을 만들고 ADMIN은 `users.role`로 준다(M7) |
-| `application/service/AuthServiceTest.kt`, `AuthServiceOAuthTest.kt` | 닫는 서비스 코드 | 코드와 함께 삭제 |
-| `domain/model/DomainModelTest.kt` | `RefreshToken`, `UserProvider` 모델 | 삭제하는 모델의 검사만 뺀다 |
+**대체 하네스(새 파일, 테스트 소스에만)**: 기존 테스트 9개 파일은 로그인 대역 `GET /auth/dev-login`으로 토큰을 얻는다. 제품 코드에서 이 경로를 지우고, 같은 주소로 SSA 형식 토큰을 돌려주는 컨트롤러를 테스트 소스에 둔다. 서명 키는 실행할 때마다 만든다(`SsaTokens`). 그러면 `RoomIntegrationTest`, `InviteLinkIntegrationTest`, `RoomHateoasTest`, `AdminGatingIntegrationTest`, `AiChatGatingTest`, `HeartbeatPongIntegrationTest`, `MessageLengthIntegrationTest`, `UnpairedSurrogateIntegrationTest`, `WebSocketErrorLogTest`는 **고치지 않는다.** 저장소 밖 임시 사본에서 재 보니 `:app:test` 314건 중 `AuthIntegrationTest`의 3건만 실패했다(그 파일은 아래 표에 있다). 대가는 테스트가 제품에 없는 주소를 부른다는 것이고, 컨트롤러 머리말에 적는다.
 
-- **헬퍼**: 테스트 리소스의 테스트 전용 키 쌍으로 SSA 형식 토큰을 서명하는 `TestTokens`(테스트 소스에만 존재). 운영 코드에는 토큰 발급 경로가 남지 않는다.
-- 새 테스트는 §5에 적었다. 기존 테스트의 검증 의도(방, 초대, WS, 관리자 게이트)는 바꾸지 않는다.
+| # | 파일(`geekchat/app/src/test/kotlin/com/geekchat/server/`) | 바뀌는 것 | 이유 | PR |
+|---|---|---|---|---|
+| 1 | `application/service/AuthServiceTest.kt`(21건) | 파일 삭제 | 닫는 서비스의 테스트 | 2 |
+| 2 | `application/service/AuthServiceOAuthTest.kt`(8건) | 파일 삭제 | 닫는 OAuth의 테스트 | 2 |
+| 3 | `integration/AuthIntegrationTest.kt`(7건) | 5건 삭제: 대역 2건, 갱신 2건, 로그아웃 1건. `/auth/me` 2건은 그대로 | 닫는 경로 | 2 |
+| 4 | `integration/WithdrawIntegrationTest.kt`(2건) | 1건 삭제: `/auth/withdraw`. 익명화한 이름의 길이 1건은 그대로 | 닫는 경로(M13) | 2 |
+| 5 | `domain/model/DomainModelTest.kt`(23건) | 2건 삭제: `RefreshToken` 만료 | 지우는 모델 | 2 |
+| 6 | `integration/ErrorResponseIntegrationTest.kt`(9건) | 4건의 요청 대상을 바꾼다(빈 본문, 검증 문구, 깨진 JSON, 405). 확인하는 응답 형식은 그대로 | `/auth/login`, `/auth/signup`으로 재고 있다 | 2 |
+| 7 | `integration/SsaTokenIntegrationTest.kt`(13건) | 1건을 뒤집는다: "GeekChat 토큰도 된다" → "거부한다" | 계약이 바뀐다 | 2 |
+| 8 | `auth/SsaTokenVerifierTest.kt`(11건) | 설정을 만드는 1줄, "토큰이 아닌 글자" 1건은 거부되는지로 | `jwt` 설정과 토큰 종류 판별이 없어진다 | 2 |
+| 9 | `integration/ChatProfileIntegrationTest.kt`(13건) | 1건: 연결되지 않은 사용자를 토큰 대신 서비스 호출로 | 그런 사용자의 토큰이 없어진다 | 1 |
+| 10 | `integration/ConcurrentRetryIntegrationTest.kt`(7건) | 토큰을 얻는 줄 | `JwtTokenProvider` 삭제 | 1 |
+| 11 | `integration/ReadPositionIntegrationTest.kt`(11건) | 토큰을 얻는 줄 | 같음 | 1 |
+| 12 | `integration/WebSocketIntegrationTest.kt`(4건) | 쓰지 않는 주입 필드와 import 삭제 | 같음 | 1 |
+| 13 | `websocket` 모듈의 `ChatWebSocketHandlerConnectedTest.kt`(6건) | 만료 시각 인자 1줄 | `AuthenticatedUser.expiresAt`을 필수로 | 2 |
 
-### M13. 탈퇴 수단과 보존 기간 (미결, 관문은 공개 전)
+- 지우는 테스트는 37건이고(21 + 8 + 5 + 1 + 2) 모두 닫는 기능의 것이다. 방, 초대, 메시지, WebSocket, 관리자 게이트의 검증 내용은 바뀌지 않는다.
+- 새 테스트: 닫은 경로가 404, GeekChat 형식 토큰이 REST 401과 WebSocket `INVALID_TOKEN`, 역할은 여전히 `users.role`. 나머지는 5절.
+
+### M13. 탈퇴 수단과 보존 기간 (수단은 2026-12-31 결정, 보존 기간은 미결)
 
 - **사실**:
   - 지금 탈퇴는 geekchat `POST /auth/withdraw` 하나다. `users` 행을 익명화한다(`User.kt:57-68`). 그런데 자리 표시 nickname이 21자라 20자 컬럼에서 실패할 가능성이 크다(B18, 8절).
@@ -286,7 +296,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
   - (b) S5에서 geekchat `/auth/withdraw`만 SSA 토큰으로 남긴다. 대가: 채팅만 탈퇴되고 SSA 계정은 남는 반쪽 탈퇴라 사용자에게 뜻이 헷갈린다. B18도 고쳐야 한다.
   - (c) 공개 전까지 셀프 탈퇴 없이 요청을 오너가 SQL 런북으로 처리한다. 대가: 비공개 테스트 동안만 쓸 수 있다. 계정을 만드는 앱은 앱 안에서 계정 삭제 경로를 요구받는다 [추가 확인 필요: 출시 시점 Google Play 계정 삭제 정책 문구].
 - **추천**: 공개 관문은 (a)다. 그 전 비공개 테스트 기간에는 (c)로 두고 S5에서 geekchat 경로를 닫는다. 보존 기간(ADR-0006 미결 1)은 (a)를 설계할 때 함께 정하고, `retire_backup` 보관 기한도 그 결정을 따른다.
-- **상태**: 미결. 오너가 정하기 전까지 이 계획은 (c)를 전제로 하지 않는다. S5 때까지 정해지지 않으면 S5 PR에서 다시 묻는다.
+- **상태**: 정해짐(오너, 2026-12-31). S5에서 `/auth/withdraw`를 닫고, 공개 전에 SSA 탈퇴(a)를 만든다. 그때까지 탈퇴 요청은 (c)대로 오너가 SQL로 처리한다. 보존 기간은 (a)를 설계할 때 정한다. B18(자리 표시 이름의 길이)은 고쳐졌다(`User.anonymize`가 20자를 넣고 `WithdrawIntegrationTest`가 본다). 두 앱은 `/auth/withdraw`를 부르지 않는다(Android `a92556a`, Web `c7997f3`에서 검색).
 - **틀리면**: 공개 뒤 탈퇴 요청을 처리할 수단이 없다. 되돌리기는 (b)처럼 geekchat 경로를 다시 여는 것이다(코드 revert).
 
 ## 3. 클라이언트 영향
@@ -315,9 +325,9 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | S1 | (2026-12-28 구현) geekchat Flyway 도입(M10(B), 기준선은 운영 구조 조회로), `users.account_id` UNIQUE 인덱스(M8-1) | 기준선 비교, Postgres 컨테이너 마이그레이션 테스트 | 이전 이미지(Flyway가 없어 제약이 있어도 뜬다). 제약은 `DROP CONSTRAINT`(V2 머리말) |
 | S2 | (2026-12-29 운영에서 실행) 오너 런북: 브리지 후보 연결 1건, GeekChat 전용 계정 은퇴 4건(M9). 미연결이 0건이라 멱등 백필 마이그레이션(M8-3)은 만들지 않았다. S3 배포 직전과 Web 브리지를 끈 직후(S4)에 미연결 건수를 다시 세고, 0이 아니면 4-2부터 다시 한다(그 사이의 가입이 미연결 행을 만든다) | 미연결 0건(연결 후보를 남겼다면 그 수만큼) | 런북에 되돌리기 SQL을 함께 둔다(CONFIRMED → PENDING, `account_id` NULL) |
 | S3 | SSA(2026-12-29 구현): 새 키와 클레임으로 발급, 옛 HS512 토큰은 `JWT_SECRET`이 설정된 동안만 검증(옛 서버가 내려가 살아 있는 토큰이 없으므로 비워 둔다). geekchat(2026-12-29 구현): SSA 토큰 검증(M2, M3), JIT(M6), DB 역할(M7), WS 만료 종료(M5), 옛 GeekChat 토큰도 계속 수용. nginx 로그(M5(a)) | §5 테스트. 배포 스모크는 `/chat/health`만 보므로 SSA 토큰으로 채팅 API와 WS를 한 번씩 부르는 손검증을 더한다 | 이전 이미지. SSA는 `.env`의 `JWT_SECRET`을 먼저 채워야 기동한다. 새 키로 발급된 토큰은 무효가 되므로 재로그인 |
-| S4 | Web, Android가 SSA 토큰으로 전환 | 두 앱의 채팅 스모크(방 목록, 메시지 송수신, WS 재연결) | 각 앱 이전 빌드. S3가 옛 토큰을 계속 받으므로 안전 |
-| S5 | geekchat 인증 경로와 옛 토큰 수용을 닫는다(M11), 테스트 하네스 교체(M12, `SsaTokens`가 이미 있다). `AuthenticatedUser.expiresAt`을 필수로 바꾸고, 모든 잘못된 토큰이 `SsaTokenVerifier`로 가므로 거부 로그의 수준을 다시 정한다 | 옛 토큰 401, 닫은 경로 404, SSA 기동 로그가 `acceptsHs512=false` | 이전 이미지 |
-| S6 | 별도 승인: `users.account_id` NOT NULL, `refresh_token`, `user_provider` 삭제, 옛 환경변수 제거 | 고아 0, 미연결 0 | NOT NULL은 되돌릴 수 있으나 테이블 삭제는 되돌릴 수 없다. 삭제 전 백업 |
+| S4 | Web, Android가 SSA 토큰으로 전환(Android `a92556a` main에 병합. Web은 셋 중 둘이 병합되고 전환 PR이 남음, 2026-12-30) | 두 앱의 채팅 스모크(방 목록, 메시지 송수신, WS 재연결) | S5 전: 각 앱 이전 빌드. S5 뒤: 앱만 되돌리면 채팅에 로그인할 길이 없으므로 S5부터 되돌린다(10.4) |
+| S5 | 순서와 조건은 10절. geekchat 인증 경로와 옛 토큰 수용을 닫는다(M11), 테스트 하네스 교체(M12, `SsaTokens`가 이미 있다). `AuthenticatedUser.expiresAt`을 필수로 바꾸고, 모든 잘못된 토큰이 `SsaTokenVerifier`로 가므로 거부 로그의 수준을 다시 정한다 | 옛 토큰 401, 닫은 경로 404, SSA 기동 로그가 `acceptsHs512=false` | 이전 이미지. `GEEKCHAT_JWT_SECRET`이 남아 있어야 한다 |
+| S6 | 별도 승인: `users.account_id` NOT NULL, `refresh_token`, `user_provider`와 `users.email`, `users.password_hash` 삭제(엔티티 매핑도 함께), 옛 환경변수 제거 | 고아 0, 미연결 0 | NOT NULL은 되돌릴 수 있으나 테이블 삭제는 되돌릴 수 없다. 삭제 전 백업 |
 | 별도 계획 | M4(b) refresh와 15분 access, 필요하면 M5(b). **M4(a)(24시간)를 고르면 이 계획과 구현이 공개(도메인, 터널) 앞의 관문이다** | 그 계획에서 | 그 계획에서 |
 
 - 전환기 0으로 가면 S3에서 S5까지를 한 릴리스 창에 순서대로 반영한다(M1).
@@ -354,7 +364,7 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | M6 | JIT nickname 출처: username 기본값 / 토큰에 이름 | username 기본값 |
 | M9 | GeekChat 전용 계정: 은퇴 / SSA 가입 뒤 연결 / SSA 로그인 account 기반 전환. 브리지 후보 확정 | 건수를 본 뒤 은퇴, 후보는 본인 것만 확정 |
 | M10 | geekchat 스키마: SSA Flyway 유지 / geekchat 자체 Flyway | geekchat 자체 Flyway |
-| M12 | 기존 테스트 10개 수정 승인(대체 하네스 포함) | 승인 |
+| M12 | 기존 테스트 13개(삭제 2, 수정 11) 승인(대체 하네스 포함) | 승인 |
 | M13 | 탈퇴 수단과 보존 기간(미결, 관문은 공개 전): SSA 탈퇴 먼저 / geekchat 탈퇴만 남김 / 공개 전까지 SQL 런북 | 공개 관문은 SSA 탈퇴(P3). 그 전에는 SQL 런북, 보존 기간은 P3 설계에서 |
 
 ### 7.1 결정 결과 (2026-12-06, 오케스트레이터 전달)
@@ -371,17 +381,17 @@ geekchat 인증을 닫으면 아래 기존 테스트가 깨진다. 이 목록은
 | M6 | nickname은 username 기본값 |
 | M9 | 건수를 본 뒤 은퇴 |
 | M10 | geekchat 자체 Flyway |
-| M11 | `/auth/withdraw` 닫기는 M13을 따른다 |
-| M12 | 미정. 오너가 BE 창에서 직접 승인할 때까지 기존 테스트를 고치지 않는다. BE 창 답(2026-12-06): S5 PR 직전에 목록과 대체 하네스를 보이고 다시 묻는다 |
-| M13 | 미결. 관문은 공개 전 |
+| M11 | `/auth/withdraw`도 S5에서 닫는다(M13) |
+| M12 | 기존 테스트 13개 파일(삭제 2, 수정 11) 승인(BE 창, 2026-12-31) |
+| M13 | S5에서 geekchat 탈퇴를 닫고, 공개 전에 SSA 탈퇴를 만든다. 그동안은 SQL 런북(BE 창, 2026-12-31). 보존 기간은 미결 |
 
 ## 8. 범위 밖으로 기록한 것
 
 - **GeekChat link 토큰이 access 토큰으로도 통과한다** [코드 읽기로 확정, 실행 확인은 안 함]: link 토큰은 access와 같은 키로 서명되고 `sub` = 기존 사용자 id를 담는다(`AuthService.kt:184-192`, `JwtTokenProvider.kt:41-52`). `validateToken`은 토큰 종류를 보지 않고 `role`이 없으면 USER로 둔다(`JwtTokenProvider.kt:62-76`). 다만 `POST /auth/link-provider`가 `confirm=true`면 비밀번호 없이 그대로 로그인시키므로(`AuthService.kt:224`, `AuthController.kt:133-145`) 새 권한을 더 주지는 않는다. 진짜 위험은 provider 이메일이 같다는 것만으로 기존 계정에 로그인되는 설계 자체다. OAuth를 닫으면(M11) 함께 사라진다. 그 전에 OAuth가 켜진 배포가 외부에서 닿게 되면 GeekChat OAuth 환경변수를 비운다.
-- **account username 길이**: `account.username`은 `varchar(20)`(V4)인데 `member.username`은 50(`MemberEntity.java:38`, `V1__baseline.sql:43`)이다. 20자를 넘는 SSA 가입은 account 기록에서 실패할 수 있다 [추가 확인 필요: 가입 요청 검증의 길이 상한].
+- **account username 길이** (해소: 가입 규칙 `Username`이 3~20자만 받는다): `account.username`은 `varchar(20)`(V4)인데 `member.username`은 50(`MemberEntity.java:38`, `V1__baseline.sql:43`)이다. 20자를 넘는 SSA 가입은 account 기록에서 실패할 수 있다 [추가 확인 필요: 가입 요청 검증의 길이 상한].
 - **SSA 탈퇴 부재**: 결정 항목 M13으로 옮겼다.
 - **독립 GeekChat 사용자**: 이 계획은 SSA DB의 `ssa.account`와 `geekchat` 스키마의 `users`만 다룬다. geekchat-server-v2 커밋 본문이 적은 별도 GeekChat Supabase 프로젝트(v1 표는 `public`, v2 표는 `chat` 스키마)의 사용자는 범위 밖이다. 넣을지는 오너 결정으로 오케스트레이터 보드에 올라 있다.
-- **geekchat 탈퇴 익명화의 nickname 길이** [코드로 확정, DB 동작은 가정]: `User.anonymize()`가 `deleted_user_` + id 8자 = 21자를 넣는데(`geekchat/user/.../domain/model/User.kt:58`) 컬럼은 길이 20이다(`UserJpaEntity.kt:32`). 운영 컬럼이 엔티티대로 `varchar(20)`이면 `/auth/withdraw`는 Postgres에서 길이 초과로 실패한다. 단위 테스트는 목으로 저장해 이를 잡지 못한다(`AuthServiceTest.kt:266`). 9절 런북은 16자 자리 표시를 쓴다.
+- **geekchat 탈퇴 익명화의 nickname 길이** (해소: 지금은 id 7자를 써서 20자다) [코드로 확정, DB 동작은 가정]: `User.anonymize()`가 `deleted_user_` + id 8자 = 21자를 넣는데(`geekchat/user/.../domain/model/User.kt:58`) 컬럼은 길이 20이다(`UserJpaEntity.kt:32`). 운영 컬럼이 엔티티대로 `varchar(20)`이면 `/auth/withdraw`는 Postgres에서 길이 초과로 실패한다. 단위 테스트는 목으로 저장해 이를 잡지 못한다(`AuthServiceTest.kt:266`). 9절 런북은 16자 자리 표시를 쓴다.
 
 ## 9. Restore 뒤 오너가 한 번에 할 일
 
@@ -495,3 +505,48 @@ WHERE n.nspname = 'retire_backup' AND r.rolname IN ('anon', 'authenticated', 'se
    - 4-5. `retire_backup`은 익명화 전 원본(이메일, 비밀번호 해시 포함)을 보관하므로 사실상 보존 기간이다. 보관 기한은 M13의 보존 기간 결정을 따른다. 정해지기 전에는 S5가 운영에서 확인된 뒤 `DROP SCHEMA retire_backup CASCADE;`로 지운다. 테스트 데이터라도 개인정보 사본을 오래 두지 않는다.
 5. 이어서 BE가 할 일: S1은 2의 결과로 만들었다(2026-12-28). M8-3의 백필 마이그레이션으로 4-3 뒤 미연결로 남은 은퇴 행에 WITHDRAWN account를 만든다.
 6. **FCM V6 사전 확인**(별건, 같은 자리에서): develop에 V6(`fcm_token` 중복 정리와 UNIQUE)가 들어가 있어 다음 develop → main 배포 때 자동으로 돈다. 그 배포 전에 `docs/plans/fcm-token-registration.md` 3절의 조회 3개로 지울 행 수를 보고, `CREATE TABLE ssa.fcm_token_backup_v6 AS SELECT * FROM ssa.fcm_token;`으로 백업한다(SQL Editor는 앱의 `currentSchema=ssa`를 모르므로 스키마를 붙인다). 되돌리기 순서는 V6 파일 머리말에 있다.
+
+## 10. S5 실행 계획 (2026-12-30 작성, 2026-12-31 승인)
+
+develop `cab30ef2`와 대조했다. 오너가 BE 창에서 착수, M12, M13을 추천대로 승인했다.
+
+### 10.1 지울 것과 남길 것
+
+| | 대상 |
+|---|---|
+| 지운다 | `AuthService`, `DevAuthController`, `JwtTokenProvider`, OAuth 포트와 어댑터, refresh 토큰의 모델, 포트, 어댑터, `UserProvider`의 모델과 포트, `AuthController`의 `/auth/me` 밖 경로, `PasswordEncoder` 빈, `app.jwt`와 `app.oauth` 설정, 그 코드만 쓰던 `ChatError` |
+| 고친다 | `AccessTokenAuthenticator`는 SSA 토큰만 받는다. `AuthenticatedUser.expiresAt`은 필수. `SecurityConfig`에서 `/auth/withdraw` 제외 |
+| 남긴다 | `/auth/me`(두 앱이 부른다), `SsaTokenVerifier`, `AccountUserService`, `User.anonymize`(SSA 탈퇴가 생기면 쓴다), JPA 엔티티의 매핑(S6까지, M11) |
+| 문서와 설정 | `geekchat/docs`(API, ARCHITECTURE, WEBSOCKET, DATABASE, DEPLOYMENT, DEPLOY-RENDER), `geekchat/AGENTS.md`, `README.md`, `.env` 예시, `deploy/.env.example`, compose의 OAuth 줄, `deploy/README.md` |
+
+- **거부 로그**: S5 뒤에는 인터넷에서 온 아무 글자나 `SsaTokenVerifier`로 간다. 서명이 다르거나 모르는 키는 WARN(두 서버의 키가 다르다는 신호)으로 두고, 토큰 형식이 아닌 것은 DEBUG로 내린다.
+- **닫은 경로의 응답**: 404. `/auth/**`를 인증 없이 통과시키는 규칙은 남긴다(기존 테스트가 `/auth/` 아래 없는 경로의 404를 요구한다). 앞으로 `/auth/` 아래에 경로를 더하면 기본이 공개라는 뜻이므로 `SecurityConfig` 주석에 적는다.
+- **로컬 실행**: 로컬 SSA는 키 파일이 없으면 HS512로 발급하고, S5의 채팅은 그 토큰을 거부한다. 로컬에서 채팅을 쓰려면 두 서버에 키 파일을 줘야 한다. 만드는 법을 `geekchat/README.md`에 적는다.
+
+### 10.2 PR 둘로 나눈다
+
+| PR | 내용 | 착수 조건 |
+|---|---|---|
+| 1 | 테스트 하네스를 들이고 `DevAuthController`를 지운다. 제품의 계약은 바뀌지 않는다(그 경로는 dev, local 프로필에만 있다). `AuthService.devLogin`은 그 테스트와 함께 PR 2에서 지운다 | 없음(승인됨) |
+| 2 | 경로와 옛 토큰 수용을 닫고, 닫는 기능의 테스트를 지운다 | PR 1이 develop에 있음. **Web의 전환 PR이 main에 있음**(그 전에 닫으면 Web main의 채팅이 develop 서버에서 로그인하지 못한다) |
+
+### 10.3 배포 순서와 세는 시점
+
+- 운영에는 아직 S1의 geekchat 쪽부터 S3까지가 나가지 않았다. S5가 다음 develop → main 전에 들어가면 한 번의 배포로 나가고, **옛 토큰을 함께 받는 판은 운영에 존재하지 않게 된다.** 그때 두 앱의 S4가 함께 배포돼 있어야 한다(M1의 조건 셋도 그때 확인).
+- 연결되지 않은 채팅 사용자는 그 배포 **직전**에 세고(`deploy/README.md` 5절의 7), **직후**에 한 번 더 센다. S5 뒤에는 연결 없이 사용자를 만드는 길이 없으므로 직후의 수가 마지막이고, 0이면 S6의 NOT NULL 조건이 된다. "Web 브리지를 끈 직후"는 이 배포 직후와 같아진다.
+- S5를 따로 배포하게 되면 그 배포 직전에도 센다.
+
+### 10.4 되돌리기가 달라지는 지점
+
+| 시점 | 되돌리는 법 |
+|---|---|
+| 배포 전 | PR을 되돌린다. PR 2만 되돌려도 된다 |
+| 배포 뒤, 서버 | S5 전 이미지로 바꾼다. 두 앱은 SSA 토큰을 보내므로 그대로 된다. `GEEKCHAT_JWT_SECRET`이 compose와 `.env`에 있어야 뜬다. Oracle 첫 배포에는 되돌릴 이미지가 없다 |
+| 배포 뒤, 앱 | S4를 되돌린 앱은 채팅 자체 로그인을 부르므로 S5가 있는 서버에서는 채팅을 쓰지 못한다. 앱은 앞으로 고치고, 꼭 되돌려야 하면 서버의 S5부터 되돌린다. 그 뒤에는 연결되지 않은 사용자를 다시 센다 |
+| S6 뒤 | 테이블이 없으므로 S5 전 이미지는 기동하지 않는다 |
+
+### 10.5 함께 끝나는 것과 남는 것
+
+- 끝난다: GeekChat OAuth(환경변수를 비워 두는 조건 포함), link 토큰이 access로 통과하는 문제(8절), refresh 토큰 평문 저장, 두 앱의 채팅 토큰 갱신에서 나온 항목.
+- 남는다: 탈퇴 수단(M13), 가입 때 예약할 로그인 아이디를 둘지(SSA 가입 규칙이라 별도의 작은 PR이 맞다), 독립 GeekChat 배포 문서(S5 뒤의 geekchat은 SSA 없이 쓸 수 없다).
+- M4(b)와 부딪히는 곳: access가 15분이 되면 지금의 만료 처리(M5)가 WebSocket을 15분마다 닫는다. 그 계획에서 연결을 유지하며 토큰을 바꾸는 방법을 정해야 한다.

@@ -63,12 +63,6 @@ data class TokenPairResponse(
     val refreshToken: String,
 )
 
-data class DevLoginResponse(
-    val accessToken: String,
-    val refreshToken: String,
-    val message: String,
-)
-
 data class UserMeResponse(
     val id: String,
     val nickname: String,
