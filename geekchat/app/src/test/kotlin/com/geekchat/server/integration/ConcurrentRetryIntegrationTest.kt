@@ -1,6 +1,5 @@
 package com.geekchat.server.integration
 
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
 import com.geekchat.server.chat.application.service.MessageService
 import com.geekchat.server.chat.domain.model.Message
 import com.geekchat.server.chat.domain.model.MessageType
@@ -12,6 +11,7 @@ import com.geekchat.server.room.domain.model.ChatRoomMember
 import com.geekchat.server.room.domain.model.ChatRoomType
 import com.geekchat.server.room.domain.repository.ChatRoomMemberRepository
 import com.geekchat.server.room.domain.repository.ChatRoomRepository
+import com.geekchat.server.support.chatTokenFor
 import com.geekchat.server.user.domain.model.User
 import com.geekchat.server.user.domain.repository.UserRepository
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -76,7 +76,6 @@ class ConcurrentRetryIntegrationTest {
     @Autowired lateinit var rooms: ChatRoomRepository
     @Autowired lateinit var members: ChatRoomMemberRepository
     @Autowired lateinit var users: UserRepository
-    @Autowired lateinit var tokens: JwtTokenProvider
     @Autowired lateinit var transaction: TransactionTemplate
     @Autowired lateinit var jdbc: JdbcTemplate
 
@@ -170,7 +169,7 @@ class ConcurrentRetryIntegrationTest {
             }
         }
         val client = StandardWebSocketClient()
-            .execute(handler, WebSocketHttpHeaders(), URI("ws://localhost:$port/ws?token=${tokens.generateAccessToken(me, "USER")}"))
+            .execute(handler, WebSocketHttpHeaders(), URI("ws://localhost:$port/ws?token=${jdbc.chatTokenFor(me)}"))
             .get(5, TimeUnit.SECONDS)
 
         val (first, _) = whileFirstSendIsGoingOn(roomId) {
