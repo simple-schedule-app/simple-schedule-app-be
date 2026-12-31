@@ -21,7 +21,7 @@ final class FailedNotificationMapper {
                 entity.getType(),
                 entity.getFailReason(),
                 entity.getRetryCount()
-        );
+        ).forDevice(entity.getFcmToken());
     }
 
     static FailedNotificationEntity toEntity(FailedNotification domain) {
@@ -34,7 +34,8 @@ final class FailedNotificationMapper {
                 domain.getBody(),
                 domain.getType(),
                 domain.getFailReason(),
-                domain.getRetryCount()
+                domain.getRetryCount(),
+                domain.getFcmToken()
         );
     }
 }

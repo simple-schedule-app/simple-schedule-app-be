@@ -1,0 +1,2 @@
+# Every application context of these tests trusts the keys in TestSsa.
+org.springframework.context.ApplicationContextInitializer=com.geekchat.server.support.TestSsaKeys

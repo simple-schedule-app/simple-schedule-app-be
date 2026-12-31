@@ -53,7 +53,10 @@ public abstract class Member {
         if (!this.password.match(plainPassword)) {
             throw new ApplicationException(MemberExceptionCode.INVALID_USERNAME_PASSWORD);
         }
-        if (this.password.isLegacy()) {
+        // 승급은 bcrypt가 받을 수 있는 평문일 때만 한다. 비밀번호 검증이 없던 시기(2025-04-27 이전)의
+        // 레거시 계정은 72바이트를 넘는 비밀번호를 가질 수 있고, 그걸 해싱하려 하면 예외로 그 사용자만
+        // 로그인이 막힌다. 그런 계정은 로그인만 성공시키고 레거시 해시를 그대로 둔다.
+        if (this.password.isLegacy() && Password.fitsBcrypt(plainPassword)) {
             this.password = Password.hashPassword(plainPassword);
             return true;
         }

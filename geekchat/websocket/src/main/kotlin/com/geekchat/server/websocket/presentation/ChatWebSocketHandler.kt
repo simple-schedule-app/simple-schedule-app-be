@@ -6,13 +6,14 @@ import tools.jackson.databind.ObjectMapper
 import com.geekchat.server.room.domain.repository.ChatRoomMemberRepository
 import com.geekchat.server.chat.application.service.MessageService
 import com.geekchat.server.common.error.Either
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
+import com.geekchat.server.auth.infrastructure.security.AccessTokenAuthenticator
 import com.geekchat.server.websocket.infrastructure.WebSocketBroadcasterAdapter
 import com.geekchat.server.websocket.infrastructure.WebSocketSessionManager
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 import org.springframework.web.socket.CloseStatus
+import org.springframework.web.socket.PongMessage
 import org.springframework.web.socket.TextMessage
 import org.springframework.web.socket.WebSocketSession
 import org.springframework.web.socket.handler.TextWebSocketHandler
@@ -20,7 +21,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler
 @Component
 class ChatWebSocketHandler(
     private val objectMapper: ObjectMapper,
-    private val jwtTokenProvider: JwtTokenProvider,
+    private val accessTokenAuthenticator: AccessTokenAuthenticator,
     private val sessionManager: WebSocketSessionManager,
     private val broadcaster: WebSocketBroadcasterAdapter,
     private val messageService: MessageService,
@@ -40,7 +41,7 @@ class ChatWebSocketHandler(
             return
         }
 
-        val tokenResult = jwtTokenProvider.validateToken(token)
+        val tokenResult = accessTokenAuthenticator.authenticate(token)
         if (tokenResult.isLeft) {
             val error = (tokenResult as Either.Left).value
             val code = when {
@@ -51,9 +52,10 @@ class ChatWebSocketHandler(
             session.close(CloseStatus.POLICY_VIOLATION)
             return
         }
-        val userId = tokenResult.getOrNull()!!.userId
+        val user = tokenResult.getOrNull()!!
+        val userId = user.userId
 
-        when (sessionManager.register(userId, session)) {
+        when (sessionManager.register(userId, session, user.expiresAt)) {
             WebSocketSessionManager.RegistrationResult.RateLimited -> {
                 sendError(session, "RATE_LIMITED", "Reconnecting too fast")
                 session.close(CloseStatus.POLICY_VIOLATION)
@@ -76,6 +78,10 @@ class ChatWebSocketHandler(
             "ws_connected userId={} socketId={} roomCount={} totalConnections={}",
             userId, session.id, members.size, sessionManager.getTotalConnections(),
         )
+
+        // Last: from here on the session gets every message of its rooms, so a client that refetches on this frame
+        // misses nothing. An open socket does not mean that yet, the checks and the joins above come after it.
+        sendToSession(session, WsOutMessage("connected", emptyMap<String, Any>()))
     }
 
     override fun afterConnectionClosed(session: WebSocketSession, status: CloseStatus) {
@@ -92,6 +98,11 @@ class ChatWebSocketHandler(
     }
 
     // ── Message routing ──
+
+    // The answer to WebSocketHeartbeat's ping: the client is still there.
+    override fun handlePongMessage(session: WebSocketSession, message: PongMessage) {
+        sessionManager.markSeen(session)
+    }
 
     override fun handleTextMessage(session: WebSocketSession, message: TextMessage) {
         val userId = sessionManager.getUserId(session)
@@ -121,12 +132,13 @@ class ChatWebSocketHandler(
     // ── Event handlers ──
 
     private fun handleSendMessage(session: WebSocketSession, userId: String, data: JsonNode?) {
+        // Read first so every error below can echo it: the client matches a failed pending send by it.
+        val clientMessageId = data?.get("clientMessageId")?.asText()
         val roomId = data?.get("roomId")?.asText()
-            ?: return sendError(session, "INVALID_DATA", "roomId is required")
+            ?: return sendError(session, "INVALID_DATA", "roomId is required", clientMessageId)
         val content = data.get("content")?.asText()
-            ?: return sendError(session, "INVALID_DATA", "content is required")
-        val clientMessageId = data.get("clientMessageId")?.asText()
-            ?: return sendError(session, "INVALID_DATA", "clientMessageId is required")
+            ?: return sendError(session, "INVALID_DATA", "content is required", clientMessageId)
+        if (clientMessageId == null) return sendError(session, "INVALID_DATA", "clientMessageId is required")
         val ttlSeconds = data.get("ttlSeconds")?.asLong() ?: 0L
         val replyToMessageId = data.get("replyToMessageId")?.takeIf { !it.isNull }?.asText()
         val burnAfterRead = data.get("burnAfterRead")?.asBoolean() ?: false
@@ -134,7 +146,7 @@ class ChatWebSocketHandler(
         val startTime = System.currentTimeMillis()
 
         messageService.sendMessage(roomId, userId, content, clientMessageId, ttlSeconds, replyToMessageId, burnAfterRead).fold(
-            onLeft = { error -> sendError(session, "SEND_FAILED", error.message) },
+            onLeft = { error -> sendError(session, "SEND_FAILED", error.message, clientMessageId) },
             onRight = { msg ->
                 sendToSession(
                     session,
@@ -150,6 +162,10 @@ class ChatWebSocketHandler(
 
     private fun handleTypingStart(session: WebSocketSession, userId: String, data: JsonNode?) {
         val roomId = data?.get("roomId")?.asText() ?: return
+        // Only members may show "typing" in a room. Without this any signed-in user could flash their userId
+        // into any room by id. Same membership query as send_message; non-members are dropped silently like a
+        // missing roomId, since typing is fire-and-forget.
+        if (!chatRoomMemberRepository.existsByUserIdAndChatRoomId(userId, roomId)) return
 
         broadcaster.broadcastToRoom(
             roomId,
@@ -175,21 +191,17 @@ class ChatWebSocketHandler(
             ?.getOrNull(1)
     }
 
-    private fun sendError(session: WebSocketSession, code: String, message: String) {
-        sendToSession(session, WsOutMessage("error", mapOf("code" to code, "message" to message)))
+    private fun sendError(session: WebSocketSession, code: String, message: String, clientMessageId: String? = null) {
+        val data = buildMap {
+            put("code", code)
+            put("message", message)
+            if (clientMessageId != null) put("clientMessageId", clientMessageId)
+        }
+        sendToSession(session, WsOutMessage("error", data))
     }
 
     private fun sendToSession(session: WebSocketSession, message: Any) {
-        val json = objectMapper.writeValueAsString(message)
-        try {
-            if (session.isOpen) {
-                synchronized(session) {
-                    session.sendMessage(TextMessage(json))
-                }
-            }
-        } catch (e: Exception) {
-            log.warn("Failed to send message to session={}: {}", session.id, e.message)
-        }
+        broadcaster.sendSafe(session, TextMessage(objectMapper.writeValueAsString(message)))
     }
 }
 

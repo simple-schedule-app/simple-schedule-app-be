@@ -25,7 +25,7 @@
 docker compose up -d    # 로컬 인프라 (MySQL 3306/3307, Redis 6379, Kafka 9092). 앱 기본 DB는 3306의 `ssa` 스키마
 ```
 
-- 테스트는 **H2 + @EmbeddedKafka** 기반. 예외: `ScheduleOverlapQuery*Test`는 Testcontainers(MySQL 8.0, PostgreSQL 16)를 쓰므로 **Docker가 필요**하다(없으면 스킵이 아니라 실패).
+- 테스트는 **H2 + @EmbeddedKafka** 기반. 예외: `ScheduleOverlapQuery*Test`(MySQL 8.0, PostgreSQL 16), `app`의 PostgreSQL 테스트, geekchat의 PostgreSQL 테스트(`Flyway*Test` 등)는 Testcontainers를 쓰므로 **Docker가 필요**하다(없으면 스킵이 아니라 실패).
 - SSA 컨텍스트 기동에 Redis가 필요하다(CI는 redis 서비스 컨테이너, `TEST_REDIS_HOST`/`TEST_REDIS_PORT`).
 - 운영 DB는 PostgreSQL(`application-prod.yml`), 로컬 기본은 MySQL이다. 네이티브 SQL은 H2만으로 검증하지 않는다.
 - 테스트 픽스처는 `common`의 testFixtures + Fixture Monkey 사용.
@@ -33,7 +33,7 @@ docker compose up -d    # 로컬 인프라 (MySQL 3306/3307, Redis 6379, Kafka 9
 ## 아키텍처 규칙 (위반 금지)
 
 1. **레이어 방향**: 헥사고날(ADR-0002). 도메인별 패키지 안에 `presentation`(인바운드 어댑터) / `application` / `domain` / `infrastructure`(아웃바운드 어댑터) / `exception`. 의존은 안쪽(`domain`)으로만. 영속성은 `application/port/out` 포트 뒤에 두고 `infrastructure/persistence`가 구현한다.
-2. **모듈 간 통신**: course와 notification은 서로를 컴파일 의존하지 않는다. 비동기는 Kafka 이벤트(common의 이벤트 클래스, 단일 JVM이 발행하고 자기 소비). 동기는 notification의 포트를 `:app`의 인프로세스 어댑터(`InProcessEnrolledStudentsAdapter`)가 구현한다. course의 `/internal/**` REST는 남아 있으며 외부 노출 금지(nginx에서 403 차단).
+2. **모듈 간 통신**: course와 notification은 서로를 컴파일 의존하지 않는다. 비동기는 Kafka 이벤트(common의 이벤트 클래스, 단일 JVM이 발행하고 자기 소비). 동기는 notification의 포트를 `:app`의 인프로세스 어댑터(`InProcessEnrolledStudentsAdapter`)가 구현한다. course의 `/internal/**` REST는 호출처가 없어 지웠다. 새 서버 간 HTTP 엔드포인트를 만들지 않는다(nginx의 `/internal/` 403은 예비 방어로 남김).
 3. **동시성 제어**: course는 Redisson 분산락 + DB 락 계층 방어(특강 수강신청은 4단계 방어). 락 순서 변경 시 `test/select-lock-deadlock` 브랜치의 데드락 사례 참고.
 4. **SSE**: `app`의 `open-in-view: false` 유지 (Emitter 커넥션 고갈 방지).
 5. **시크릿**: 코드·yml에 하드코딩 금지. 운영 값은 환경변수(`application-prod.yml` 패턴), FCM JSON은 gitignore 유지.

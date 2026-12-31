@@ -15,10 +15,10 @@ public class BearerTokenExtractor {
     private static final int BEGIN_INDEX_PREFIX = 7;
 
     public String extract(String bearerToken) {
-        log.info("Bearer 토큰 추출 중 ...");
+        log.debug("Bearer 토큰 추출 중 ...");
         if (StringUtils.hasText(bearerToken) && bearerToken.startsWith(BEARER_STRING_PREFIX)) {
             String token = bearerToken.substring(BEGIN_INDEX_PREFIX);
-            log.info("Bearer Token 추출 완료 !!!");
+            log.debug("Bearer Token 추출 완료 !!!");
             return token;
         }
         throw new ApplicationException(TokenExceptionCode.REQUIRED_BEARER_TOKEN);

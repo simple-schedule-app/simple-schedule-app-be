@@ -1,7 +1,6 @@
 package com.geekchat.server.integration
 
 import tools.jackson.databind.ObjectMapper
-import com.geekchat.server.auth.infrastructure.security.JwtTokenProvider
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -24,9 +23,6 @@ class WebSocketIntegrationTest {
 
     @LocalServerPort
     var port: Int = 0
-
-    @Autowired
-    lateinit var jwtTokenProvider: JwtTokenProvider
 
     @Autowired
     lateinit var objectMapper: ObjectMapper
@@ -53,7 +49,6 @@ class WebSocketIntegrationTest {
     }
 
     private fun devLoginAndGetUserId(name: String): Pair<String, String> {
-        // Use JwtTokenProvider directly to create a user via REST
         val client = java.net.http.HttpClient.newHttpClient()
         val request = java.net.http.HttpRequest.newBuilder()
             .uri(URI("http://localhost:$port/auth/dev-login?name=$name"))
@@ -167,6 +162,7 @@ class WebSocketIntegrationTest {
         // Connect both users
         val (session1, _) = connectWs(token1)
         val (session2, messages2) = connectWs(token2)
+        assertEquals("connected", messages2.poll(5, TimeUnit.SECONDS)?.let { objectMapper.readTree(it).get("type").asText() })
 
         // User1 sends typing_start
         val typingPayload = objectMapper.writeValueAsString(

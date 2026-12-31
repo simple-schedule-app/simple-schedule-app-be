@@ -28,26 +28,12 @@ services:
         sync: false
       - key: DB_SSLMODE
         value: require
-      # First deploy creates the schema on the empty Supabase DB (app default is `validate`, which
-      # would fail on an empty DB). `update` creates missing tables and preserves data across deploys.
+      # Flyway creates and changes the tables; Hibernate only checks them. Create the schema itself first
+      # (`CREATE SCHEMA geekchat;`): the app refuses to start on one that does not exist.
       - key: SPRING_JPA_HIBERNATE_DDL_AUTO
-        value: update
-      # ── Auth ──
-      - key: JWT_SECRET
-        generateValue: true    # Render generates a long random secret (>= 32 bytes)
+        value: validate
       - key: FRONTEND_URL
         sync: false            # your frontend origin, e.g. https://geek-chat-web.vercel.app
-      - key: OAUTH_CALLBACK_URL
-        sync: false            # https://<this-service>.onrender.com/auth/callback
-      # ── OAuth providers (optional) ──
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: GOOGLE_CLIENT_SECRET
-        sync: false
-      - key: NAVER_CLIENT_ID
-        sync: false
-      - key: NAVER_CLIENT_SECRET
-        sync: false
       # ── AI chat (optional — app boots and human-to-human chat works without any key) ──
       - key: AI_CHAT_PROVIDER
         value: anthropic       # anthropic | openai | ollama

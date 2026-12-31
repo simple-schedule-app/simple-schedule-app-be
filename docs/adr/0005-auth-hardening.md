@@ -82,3 +82,13 @@
 빌드되지 않는 중간 커밋은 revert 지점으로 쓸모가 없으므로 쪼개지 않았다.
 
 되돌릴 때는 이 커밋 전체를 revert한다. 급한 경우 게이트만 무력화하려면 `AuthConfig`의 등록 한 줄을 제거하면 되지만, 그 상태는 `AuthGateIntegrationTest`가 실패로 잡는다 — 의도적이다.
+
+## 후속 (2026-12-05): `/internal/**` 화이트리스트 폐지
+
+결정 1의 화이트리스트에서 `/internal/**`을 뺐다. 본문은 결정 당시 기록이라 고치지 않는다.
+
+- 그 경로를 지키던 공유 키 필터(`InternalApiKeyFilter`)는 키가 비면 통과시켜, 이 경로가 사실상 인증 없는 구멍이었다.
+- 유일한 엔드포인트(`/internal/lectures/{id}/student-ids`)는 단일 JVM 전환 뒤 호출처가 0건이라 필터와 함께 지웠다(전체 검토 A5).
+- 이제 화이트리스트는 `POST /login`과 회원가입 3종뿐이다. `/internal` 접두사에 컨트롤러가 다시 생겨도 토큰이 필요하다. `InternalPathAuthenticationTest`가 이를 고정한다.
+- nginx의 `location /internal/ { return 403; }`은 예비 방어로 남긴다.
+

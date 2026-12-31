@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 1 | Boot 버전 | **4.1.0으로 통일 (SSA 상향)** | GeekChat이 Boot4 전용 기능(Modulith 2.1, Spring AI 2.0, Jackson 3, webmvc-test)에 실결합. 3.4 OSS 지원 종료. 하향은 이중 비용 |
 | 2 | 정준 ID | **Long(BIGINT, member_id 승계) + `account.external_uuid`(GC UUID 보존)** | Phase 3a 계약(JWT memberId, SSE 경로)에 Long이 박제. 이중 키면 양측 FK 이관 0건 |
-| 3 | 인증 스택 | **Spring Security(GC) 채택.** JWT HS512 단일 신규 시크릿, claims=`sub`+`memberId`(호환)+`role`+`admin`, access 15m / refresh 14d 회전 | refresh 회전·OAuth·BCrypt·@PreAuthorize 기구현. 전환기: `securityMatcher("/chat/**")` 체인 + SSA permitAll 체인 + RoleInterceptor 존치 → Phase 3b에 @PreAuthorize 수렴 |
+| 3 | 인증 스택 | **Spring Security(GC) 채택.** JWT HS512 단일 신규 시크릿(ADR-0006 개정 1이 Ed25519로 바꿨다), claims=`sub`+`memberId`(호환)+`role`+`admin`, access 15m / refresh 14d 회전 | refresh 회전·OAuth·BCrypt·@PreAuthorize 기구현. 전환기: `securityMatcher("/chat/**")` 체인 + SSA permitAll 체인 + RoleInterceptor 존치 → Phase 3b에 @PreAuthorize 수렴 |
 | 4 | 비밀번호 | DelegatingPasswordEncoder(`{sha256}` 매처) + 로그인 성공 시 BCrypt(12) lazy re-hash | SSA 무염 SHA-256은 일괄 변환 불가. Phase 3b에서 잔존 계정 강제 재설정 |
 | 5 | 모듈 트리 | 루트 `settings.gradle.kts` + build-logic 승격(컨벤션 플러그인 `ssa.java-library`/`ssa.kotlin-library`/`ssa.spring-boot-app`), bootable은 **`:app` 하나**. `:platform`(구 SSA common), `:course`, `:notification`, `:chat:{shared,user,auth,room,core,websocket,ai}`, `:tools:{playground,ngrinder}`, `libs.versions.toml` 단일 카탈로그 | `common` 이름 충돌 해소 + 표본의 "빌드 그래프 = 1차 순수성 방어선" 패턴 |
 | 6 | 경계 강제 | ArchUnit freeze 래칫 유지 + Modulith `@ApplicationModule`(초기 OPEN) + ModularityTests 병행. OPEN→CLOSED·패키지 루트 통일은 래칫 백로그 | 이중 표준은 과도기 비용으로 수용 |
@@ -36,7 +36,7 @@
 | 2 SSA 단일 JVM (Kafka 유지) | L | course+notification→`:app`(Boot 3.4 유지, Kafka 발행·구독 경로 무변경 — 자기소비), /internal REST→직접 호출, Kafka **KRaft 단일노드 전환**(Zookeeper 제거)+힙 상한 축소 | 전체 그린+부팅 스모크(EmbeddedKafka 테스트 그대로 통과), 특강→알림 E2E, 2-프로세스 배포 |
 | 3a Boot 4.1 컴파일·테스트 복구 ✅ | M | SSA 3.4→4.1: spring-retry→Framework 7 native retry(`resilience.annotation`), aop→aspectj, Redisson 4.6.1, WebMvcTest·MockitoBean/MockitoSpyBean 패키지 이동, fasterxml→`tools.jackson`(4파일), EmbeddedKafka **고정포트→KRaft 랜덤포트**(`${spring.embedded.kafka.brokers}` 주입), **`@EnableKafka` 명시**(Boot 4가 `KafkaAutoConfiguration`을 별도 `spring-boot-kafka` 모듈로 이동 → 미포함 시 리스너 자동활성화 소멸. 앱이 Kafka 빈 전부 자체구성이라 리스너 활성화만 보충 = 프로덕션 결함 수정) | 전 모듈 96 테스트 green — 완료 |
 | 3b Boot 4.1 런타임 회귀 ✅ | S | 로컬 Postgres 16 prod 부팅 스모크 — 컨텍스트 기동·Hibernate 7 실 DDL 18테이블·Kafka 컨슈머 파티션 할당 확인. **Flyway 미동작 결함 발견·수정**(`flyway-core`→`spring-boot-starter-flyway`: Boot 4가 `FlywayAutoConfiguration`을 별도 모듈로 분리) — V1 baseline 실제 적용 확인 | prod 부팅 green(ERROR 0), flyway_schema_history v1 기록 — 완료. 다음 = PR·CI·병합 |
-| 4 GeekChat 흡수 | L | `:app`이 `:chat:*` 포함, context-path 제거→`/chat` prefix 명시, WS `/chat/ws`, HealthController→actuator, Security 이중 체인 선고정, 단일 DataSource+search_path(교차 테이블명 검사) | 전체+Modularity+ArchUnit 그린, SSA 무인증 접근성 회귀 테스트, 1 app+redis+nginx 배포 |
+| 4 GeekChat 흡수 | L | `:app`이 `:chat:*` 포함, context-path 제거→`/chat` prefix 명시, WS `/chat/ws`, HealthController→actuator, Security 이중 체인 선고정, 단일 DataSource+search_path(교차 테이블명 검사), geekchat 마이그레이션은 `db/migration` 밖의 경로로 옮기고(하위 폴더도 읽힌다) 스키마별 Flyway를 따로 둔다(파일 내용과 이름은 그대로) | 전체+Modularity+ArchUnit 그린, SSA 무인증 접근성 회귀 테스트, 1 app+redis+nginx 배포 |
 | 5 정체성 통합 | L | Flyway로 `account`(Long id, external_uuid) 생성·백필, 듀얼라이트, 통합 claim JWT, /login 응답 불변 | 레거시 클라이언트 무영향, 양측 로그인·refresh·OAuth E2E, 백필 정합성, 단계별 롤백 가능 |
 | 6 래칫·정리 (Phase 3b 게이트) | M | 레거시 파라미터 제거·무토큰 401, RoleInterceptor→@PreAuthorize, SHA-256 강제 재설정, outbox→Modulith Registry 검토, 패키지 루트 통일 | 항목별 독립 배포·롤백 |
 
@@ -47,7 +47,7 @@
 - Boot 플러그인이 buildSrc 클래스패스에 오르면 모듈 `plugins{}`에서 **버전 명시 금지**(unknown version 충돌) → playground/ngrinder도 컨벤션화로 해결.
 
 ## 삭제 대상 (누적)
-Zookeeper(KRaft 전환 시) · /internal REST·InternalApiKeyFilter · geekchat 독립 빌드/Dockerfile/CI 특례 ·
+Zookeeper(KRaft 전환 시) · ~~/internal REST·InternalApiKeyFilter~~(2026-12-05 삭제, A5) · geekchat 독립 빌드/Dockerfile/CI 특례 ·
 HealthController·context-path · (선택) 단일 JVM에서 잉여가 되는 Redis SSE pub/sub 팬아웃 ·
 (3b 후) 무염 SHA-256·RoleInterceptor·레거시 파라미터. **Kafka·Redis 본체와 멱등/DLQ 계층은 유지.**
 

@@ -33,11 +33,22 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-hateoas") // Phase 7: HAL auto-config for EntityModel
 
     runtimeOnly("org.postgresql:postgresql")
+
+    // Boot 4 keeps FlywayAutoConfiguration in its own module: with flyway-core alone, nothing would run.
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql")
+
+    // Tests sign access tokens as SSA does. Same version as :auth.
+    testImplementation("io.jsonwebtoken:jjwt-api:0.13.0")
+
+    // Real PostgreSQL for what H2 does not show (error texts, rejected characters). Needs Docker; versions from Boot.
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
 }
 
 // Local dev convenience: `./gradlew :app:bootRun` (and IDE bootRun) default to the
-// self-contained `local` profile (MySQL on 3310 + dev secret) so it runs without remembering
-// a profile arg. Production runs the bootJar with JWT_SECRET + profile set via env, not bootRun.
+// self-contained `local` profile (datasource included) so it runs without remembering
+// a profile arg. Production runs the bootJar configured by env, not bootRun.
 // Override locally with: ./gradlew :app:bootRun --args='--spring.profiles.active=dev'
 tasks.named<BootRun>("bootRun") {
     args("--spring.profiles.active=local")

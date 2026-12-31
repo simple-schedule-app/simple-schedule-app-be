@@ -11,9 +11,10 @@ import com.geekchat.server.common.error.Either
 import com.geekchat.server.chat.domain.model.Message
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
-import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.interceptor.TransactionAspectSupport
 import java.time.Instant
 import java.util.UUID
 
@@ -42,9 +43,9 @@ class MessageService(
         replyToMessageId: String? = null,
         burnAfterRead: Boolean = false,
     ): Either<ChatError, Message> {
-        // Idempotency: check memory/DB first
+        // Idempotency: a retry of the same send gets the stored message back.
         messageRepository.findByClientMessageId(clientMessageId)?.let {
-            return Either.Right(it)
+            return retryOf(it, roomId, senderId, clientMessageId)
         }
 
         if (!chatRoomMemberRepository.existsByUserIdAndChatRoomId(senderId, roomId)) {
@@ -53,6 +54,10 @@ class MessageService(
 
         if (content.isBlank()) {
             return Either.Left(ChatError.EmptyMessage())
+        }
+
+        if (content.length > Message.MAX_CONTENT_LENGTH) {
+            return Either.Left(ChatError.MessageTooLong(Message.MAX_CONTENT_LENGTH))
         }
 
         // Reply target validation: must exist and belong to the same room.
@@ -80,19 +85,26 @@ class MessageService(
 
         val saved = try {
             messageRepository.save(message)
-        } catch (_: DataIntegrityViolationException) {
-            // Race condition: another thread inserted the same clientMessageId
-            log.warn("Race condition caught: clientMessageId={}", clientMessageId)
-            return Either.Right(
-                messageRepository.findByClientMessageId(clientMessageId)
-                    ?: return Either.Left(ChatError.Internal()),
-            )
+        } catch (_: DuplicateKeyException) {
+            // The same clientMessageId was being stored when we looked for it above.
+            log.info("client_message_id_race roomId={} senderId={} clientMessageId={}", roomId, senderId, clientMessageId)
+            // Taken but not found: by a message of an expired room. Sending again cannot help; a new id can.
+            val existing = messageRepository.findByClientMessageId(clientMessageId)
+                ?: return Either.Left(ChatError.MessageNotFound(clientMessageId))
+            return retryOf(existing, roomId, senderId, clientMessageId)
         }
 
-        // Update room's lastMessageAt
-        chatRoomRepository.findById(roomId)?.let { room ->
-            chatRoomRepository.save(room.withLastMessageAt(saved.createdAt))
+        if (!chatRoomRepository.recordMessageAt(roomId, saved.createdAt)) {
+            // The room expired after the membership check. Undo the message, which nothing would clean up any more, and
+            // answer as if it had come a moment later.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()
+            log.info("message_refused_room_expired roomId={} senderId={} clientMessageId={}", roomId, senderId, clientMessageId)
+            return Either.Left(ChatError.NotRoomMember(senderId, roomId))
         }
+
+        // Whoever writes in a room has read it. The same instant as lastMessageAt, or the sender's own message would
+        // look unread to them. No MessageRead: the sender's sessions learn it from new_message.
+        chatRoomMemberRepository.advanceLastReadAt(senderId, roomId, saved.createdAt)
 
         // Publish domain event (broadcast happens AFTER_COMMIT)
         eventPublisher.publishEvent(
@@ -121,9 +133,11 @@ class MessageService(
     /**
      * Burn-on-Read: when a non-sender reads a burn message, hard-delete it
      * and broadcast `message_burned` to the room. Idempotent on repeat reads.
+     *
+     * Private: it checks neither the room nor membership, so it is safe only behind [markAsRead]'s checks
+     * (review C1). Runs inside markAsRead's transaction.
      */
-    @Transactional
-    fun handleBurnAfterReadOnAck(messageId: String, readerId: String): Either<ChatError, Unit> {
+    private fun handleBurnAfterReadOnAck(messageId: String, readerId: String): Either<ChatError, Unit> {
         val message = messageRepository.findById(messageId) ?: return Either.Right(Unit)
         if (!message.burnAfterRead) return Either.Right(Unit)
         if (message.senderId == readerId) return Either.Right(Unit)
@@ -134,6 +148,27 @@ class MessageService(
         )
         log.info("message_burned roomId={} messageId={} readerId={}", message.chatRoomId, messageId, readerId)
         return Either.Right(Unit)
+    }
+
+    /**
+     * `client_message_id` is unique across all rooms and senders, so a hit is a retry only when it is the same
+     * sender's message in the same room. Anything else is rejected: returning it would hand another user's message
+     * id back as this sender's `message_ack.serverId` (review C1c). The error echoes only the caller's own id.
+     */
+    private fun retryOf(
+        existing: Message,
+        roomId: String,
+        senderId: String,
+        clientMessageId: String,
+    ): Either<ChatError, Message> {
+        if (existing.senderId == senderId && existing.chatRoomId == roomId) {
+            return Either.Right(existing)
+        }
+        log.warn(
+            "client_message_id_conflict roomId={} senderId={} clientMessageId={}",
+            roomId, senderId, clientMessageId,
+        )
+        return Either.Left(ChatError.MessageNotFound(clientMessageId))
     }
 
     @Transactional
@@ -148,10 +183,16 @@ class MessageService(
         val member = chatRoomMemberRepository.findByUserIdAndChatRoomId(userId, roomId)
             ?: return Either.Left(ChatError.NotRoomMember(userId, roomId))
 
-        val updated = member.withMarkReadAt(message.createdAt)
-        if (updated !== member) {
-            chatRoomMemberRepository.save(updated)
+        // The read marker and burn-on-read apply only to a message of this room. Without this a member of any
+        // room could hard-delete another room's burn-after-read message (review C1). Checked after membership so
+        // a non-member cannot probe which room a message is in, and with the same error as a missing message.
+        if (message.chatRoomId != roomId) {
+            return Either.Left(ChatError.MessageNotFound(lastReadMessageId))
+        }
 
+        // `member` only spares the write when it already says so; the database decides whether the position moves.
+        val alreadyRead = member.withMarkReadAt(message.createdAt) === member
+        if (!alreadyRead && chatRoomMemberRepository.advanceLastReadAt(userId, roomId, message.createdAt)) {
             eventPublisher.publishEvent(
                 MessageRead(
                     roomId = roomId,

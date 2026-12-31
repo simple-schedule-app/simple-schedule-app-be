@@ -9,10 +9,7 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+  flyway:
+    enabled: false # H2 gets its schema from the entities; the migrations are tested on PostgreSQL (Flyway*Test)
   main:
     lazy-initialization: false
-
-app:
-  jwt:
-    # TEST ONLY — never used outside @ActiveProfiles("test")
-    secret: test-secret-key-must-be-at-least-32-characters-long-for-testing

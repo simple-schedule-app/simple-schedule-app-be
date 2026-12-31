@@ -18,7 +18,7 @@ Cloudflare Tunnel은 **서버가 Cloudflare로 바깥을 향해 연결을 걸고
 CD는 배포마다 이렇게 돈다.
 
 ```
-docker compose -f docker-compose.prod.yml up -d --remove-orphans
+IMAGE_TAG=<git sha> docker compose -f docker-compose.prod.yml --env-file .env up -d --remove-orphans
 ```
 
 `--remove-orphans`는 그 프로젝트의 현재 설정에 없는 컨테이너를 지운다. 터널을 같은 파일에 `profiles:`로 넣어 두면 **프로파일 비활성 서비스를 지우는 Compose 버전이 있어** 앱을 배포할 때마다 공개 접점이 끊긴다. 프로젝트를 나누면 `--remove-orphans`가 경계를 넘지 않는다.
@@ -136,6 +136,35 @@ curl -s -o /dev/null -w '%{http_code}\n' "https://api.<도메인>/chat/"
 
 `000`이나 타임아웃이면 터널이 안 붙은 것이고, `502`면 터널은 붙었는데 nginx에 못 닿는 것이다. **둘을 구분해서 봐야 어디를 고칠지 정해진다.**
 
+토큰이 필요한 주소의 프리플라이트도 본다. `/login`은 공개 주소라, 인증 검사가 OPTIONS를 막는 사고가 나도 드러나지 않는다.
+
+```bash
+curl -s -i -X OPTIONS "https://api.<도메인>/lectures/search" \
+  -H "Origin: <웹 정식 출처>" -H "Access-Control-Request-Method: GET" \
+  -H "Access-Control-Request-Headers: authorization" | grep -i -E '^HTTP|^access-control-allow-(origin|headers)'
+#   기대: 200, 그리고 access-control-allow-origin과 access-control-allow-headers(authorization 포함)
+```
+
+### 방문자 주소가 복원되는지 본다
+
+nginx는 초당 20회 제한을 방문자 주소별로 건다. 터널을 거친 요청은 모두 cloudflared에서 오므로, `nginx.conf`가 `CF-Connecting-IP` 헤더로 실제 주소를 복원한다(`set_real_ip_from`, `real_ip_header`). 복원이 안 되면 모든 방문자가 제한 한 통을 나눠 쓴다.
+
+1. Cloudflare 대시보드의 Managed Transforms에서 "Remove visitor IP headers"가 꺼져 있는지 본다.
+2. 외부 회선(휴대폰 LTE)에서 한 번 요청하고 로그를 본다.
+
+```bash
+docker logs --tail 5 ssa-nginx
+#   기대: 맨 앞 주소가 그 회선의 공인 IP(LTE는 IPv6일 수 있다), 줄 끝의 src=가 도커 대역(172.16.0.0/12)
+#   맨 앞도 도커 대역이면 헤더가 오지 않는 것이다. 제한은 방문자 전체에 한 통으로 걸린다
+```
+
+3. 방문자가 직접 넣은 헤더를 엣지가 덮어쓰는지 본다.
+
+```bash
+curl -s -o /dev/null -H 'CF-Connecting-IP: 203.0.113.7' "https://api.<도메인>/lectures/search?keyword=forged"
+#   기대: 로그의 keyword=forged 줄 맨 앞이 203.0.113.7이 아니라 실제 공인 IP
+```
+
 ### SSE는 따로 본다
 
 ```bash
@@ -154,7 +183,7 @@ curl -N -H 'Accept: text/event-stream' "https://api.<도메인>/sse-stream"
 | `/chat/ws` | geekchat | WebSocket. `Upgrade` 헤더 전달, `proxy_read_timeout 3600s`, 버퍼링 끔 |
 | `/chat/` | geekchat | 일반 REST |
 | `/sse-stream` | ssa | SSE. **버퍼링 끔**, `proxy_read_timeout 1h` |
-| `/internal/` | (차단) | 서버 간 API. 외부 노출 금지 |
+| `/internal/` | (차단) | 앱 엔드포인트는 없다. 예비 방어로 막아 둔다 |
 | `/` | ssa | 나머지 전부 |
 
 근거: `deploy/nginx/conf.d/ssa.conf`. `server_name _`이라 호스트를 가리지 않고 경로만 본다.
@@ -180,7 +209,7 @@ curl -N -H 'Accept: text/event-stream' "https://api.<도메인>/sse-stream"
 
 ### 채팅 WebSocket
 
-nginx는 `proxy_read_timeout 3600s`로 잡아 뒀지만, **Cloudflare 엣지의 유휴 종료는 그것과 별개다.** geekchat 클라이언트에 ping/pong 하트비트가 있는지 확인이 필요하다. 없으면 조용한 대화가 끊긴다. 공식 문서의 권고도 클라이언트 하트비트다.
+nginx는 `proxy_read_timeout 3600s`로 잡아 뒀지만, **Cloudflare 엣지의 유휴 종료는 그것과 별개다.** 그래서 서버(`geekchat/websocket`의 `WebSocketHeartbeat`)가 25초마다 ping 제어 프레임을 보낸다. 브라우저와 OkHttp는 pong으로 자동 응답하므로 클라이언트를 바꿀 필요가 없고, 조용한 대화도 양방향으로 데이터가 흐른다. 60초 넘게 pong이 없으면 서버가 `4500`으로 닫고, 클라이언트는 일반 끊김처럼 다시 붙는다.
 
 ## 알려진 미해결 항목
 
@@ -188,11 +217,32 @@ nginx는 `proxy_read_timeout 3600s`로 잡아 뒀지만, **Cloudflare 엣지의 
 |---|---|
 | 네트워크 이름 | **추론값.** 절차 3번에서 확인 필요 |
 | SSE 엣지 버퍼링 | **미검증.** 실계정 스트림으로 하트비트 확인 필요 (위 절 참고) |
-| 채팅 WS 하트비트 | **미확인.** geekchat 클라이언트에 ping/pong이 있는지 봐야 한다. 없으면 조용한 대화가 엣지에서 끊긴다 |
-| CORS | 도메인이 정해져야 `cors.allowed-origins`에 Vercel 오리진을 넣을 수 있다. `allowCredentials`라 와일드카드가 안 되고 정확한 오리진이 필요하다 |
+| 채팅 WS 하트비트 | 서버가 25초마다 ping을 보낸다. **터널을 거쳐 pong이 돌아오는지는 미확인.** 돌아오지 않으면 모든 연결이 길어야 약 85초마다 끊긴다. 개통 날 채팅에 연결해 아무것도 보내지 않고 3분 동안 유지되는지, `docker logs ssa-geekchat`에 `ws_heartbeat_closed`가 몰리지 않는지 본다 |
+| 방문자 주소 복원의 신뢰 대역 | nginx는 `172.16.0.0/12`에서 온 요청의 `CF-Connecting-IP`만 믿는다. 로컬에서는 확인했고(2026-12-22), **서버에서는 미확인.** 첫 배포 때 아래 "신뢰 대역 확인"을 한다 |
+| cloudflared 로그의 토큰 | nginx의 `/chat/ws` 로그에서는 채팅 토큰(`?token=`)을 뺐다. cloudflared는 nginx에 닿지 못한 요청의 목적지 주소를 `dest`로 남긴다(소스 `connection/quic_connection.go`의 "Request failed", 실측은 안 함). 배포 때 nginx가 재시작하는 순간 다시 붙는 연결이 해당한다. 개통 날 nginx를 잠깐 멈추고 가짜 토큰으로 연결해 `docker logs`로 확인하고, 찍히면 터널 전송 방식이나 로그 보관을 정한다 |
+| CORS | 웹 정식 출처가 정해져야 한다. 넣을 곳은 셋이다. `CORS_ALLOWED_ORIGINS`(SSA. `allowCredentials`라 와일드카드가 안 되고 정확한 출처만), `GEEKCHAT_FRONTEND_URL`(정식 출처), `GEEKCHAT_FRONTEND_ORIGIN_PATTERNS`(그 밖에 허용할 출처, 와일드카드 가능). GeekChat의 허용 목록은 뒤 둘의 합집합이다 |
 | 기존 `ports: 80:80` | 터널이 붙어도 nginx의 80 포트 노출은 그대로다. 서버가 공인 IP를 갖고 있다면 터널을 우회하는 경로가 남는다. 공인 IP 노출 여부를 확인하고, 노출돼 있으면 이 포트 매핑을 걷어낼지 판단해야 한다. **Oracle(공인 IP) 서버의 처분은 [README §1B](README.md)**: 지금은 매핑을 두고 보안 목록이 80을 막으며, 첫 배포 뒤 노출 확인으로 검증한다. `127.0.0.1`에만 묶는 변경은 후속 과제다 |
 
 마지막 항목이 보안상 가장 중요하다. **터널을 여는 것과 다른 경로를 닫는 것은 별개다.**
+
+### 신뢰 대역 확인 (서버, 읽기 전용)
+
+```bash
+# 1) 앱 네트워크의 이름과 서브넷. 기대: 172.16.0.0/12 안 (예: 172.18.0.0/16)
+docker network ls --filter name=app_network --format '{{.Name}}'
+docker network inspect <위에서 나온 이름> --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+
+# 2) 서버의 다른 주소(도커 인터페이스 제외). 기대: 172.16.0.0/12와 겹치지 않음
+ip -4 -o addr show | grep -v -E ' (docker0|br-)' | awk '{print $2, $4}'
+
+# 3) 직접 들어온 요청의 출발지가 보존되는가. 먼저 VPN 등 80에 직접 닿는 곳에서 요청을 한 번 보낸다
+#    (서버에 IPv6 주소가 있으면 IPv6로도 한 번). 줄 끝의 src=가 접속 주소다
+docker logs --since 1h ssa-nginx 2>/dev/null | awk '{print $NF}' | sort | uniq -c | sort -rn | head
+```
+
+CD 스모크는 서버 자신이 보내므로 원래 게이트웨이 주소(`172.x.0.1`)로 찍힌다. 80이 외부에 닫힌 Oracle에서는 직접 닿는 곳이 서버뿐이라 3을 건너뛰고, [README §1B](README.md)의 노출 확인으로 대신한다.
+
+1이 대역 밖이거나 2가 겹치면 `nginx.conf`의 `set_real_ip_from`을 실제 서브넷으로 좁힌다. 3에서 보낸 곳의 주소 대신 `172.x.0.1` 같은 게이트웨이만 보이면, 80에 직접 닿는 누구나 헤더로 주소를 위조할 수 있다. 그때는 위 표의 80 포트 노출을 먼저 닫는다.
 
 ## 되돌리기
 

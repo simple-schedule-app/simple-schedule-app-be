@@ -15,6 +15,7 @@ import java.util.List;
 @Component
 public class NotificationRetryScheduler {
 
+    /** 첫 발송까지 센 시도 횟수의 상한. 실패 기록은 retryCount 1에서 시작하므로 재시도는 2회다. */
     private static final int MAX_RETRY_COUNT = 3;
     private static final int FAILED_NOTIFICATION_BATCH_LIMIT = 50;
 

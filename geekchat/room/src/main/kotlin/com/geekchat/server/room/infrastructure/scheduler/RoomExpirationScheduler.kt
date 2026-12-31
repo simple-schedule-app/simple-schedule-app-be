@@ -43,12 +43,15 @@ class RoomExpirationScheduler(
         for (room in expiredRooms) {
             // Message cleanup is owned by the chat module, which reacts to RoomExpired
             // (see chat.application.RoomExpiryMessageCleanup) — keeps room from depending on chat.
+            //
+            // The members' DELETE waits for a flush, so the database gets it after this room's UPDATE. Keep it so:
+            // sending a message locks the room and then the sender's member row, and the reverse deadlocks.
             chatRoomMemberRepository.deleteAllByChatRoomId(room.id)
             chatRoomRepository.softDelete(room.id, now)
 
             warnedRoomIds.remove(room.id)
             eventPublisher.publishEvent(RoomExpired(roomId = room.id, roomName = room.name))
-            log.info("room_expired roomId={} roomName={}", room.id, room.name)
+            log.info("room_expired roomId={}", room.id)
         }
 
         // 3. Clean stale entries from warnedRoomIds (older than 1 hour)

@@ -1,14 +1,24 @@
 # 운영 배포용 compose (서버 사양: vCPU 4 / RAM 8GB 기준 메모리 상한 설정)
 # 사용법: /opt/ssa 에서
 #   IMAGE_TAG=<git-sha> docker compose -f docker-compose.prod.yml --env-file .env up -d
+# IMAGE_TAG는 기본값이 없고 서버 .env에도 두지 않는다. 빠지면 compose가 바로 실패한다(옛 latest 기본값은 손으로 띄울 때 마지막 빌드로 바꿔치거나 롤백을 풀었다).
 # 외부 노출은 nginx(80/443)만. Redis/Kafka는 내부 네트워크 전용.
 # 프로세스: app(course+notification 단일 JVM) + geekchat = 2 프로세스 (ADR-0003 Stage 2).
 # DB는 외부 관리형(Supabase PostgreSQL). 스키마: app=ssa, geekchat=geekchat (사전 CREATE SCHEMA 필요).
+# 컨테이너 로그 회전. 없으면 json-file 로그가 끝없이 자라 디스크가 차고, Redis RDB 저장 실패로 쓰기가 거부된다.
+# 형태는 docker-compose.tunnel.yml의 cloudflared와 같다.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   nginx:
     image: nginx:1.27-alpine
     container_name: ssa-nginx
     restart: always
+    logging: *default-logging
     ports:
       - "80:80"
       # TLS 도입 시: - "443:443"
@@ -23,9 +33,10 @@ services:
 
   # SSA 단일 JVM — course(수강/강의/회원) + notification(SSE/FCM). Kafka 자기소비.
   app:
-    image: ghcr.io/${GHCR_OWNER}/ssa-app:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER}/ssa-app:${IMAGE_TAG:?IMAGE_TAG가 필요하다. 배포할 git sha를 셸 환경변수로 넘긴다}
     container_name: ssa-app
     restart: always
+    logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: prod
       # Supabase PG 예: jdbc:postgresql://<pooler-host>:5432/postgres?sslmode=require&currentSchema=ssa
@@ -37,15 +48,20 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      TOKEN_SECRETKEY: ${JWT_SECRET}
+      # 토큰 서명과 검증 키(Ed25519). 만드는 법은 deploy/README.md §1
+      TOKEN_PRIVATEKEYPATH: /app/config/token-private.pem
+      TOKEN_PUBLICKEYSPATH: /app/config/token-public.pem
+      # Ed25519 전환 전에 발급한 토큰의 검증용. 비우면 그 토큰을 거부한다
+      TOKEN_SECRETKEY: ${JWT_SECRET:-}
       TOKEN_ACCESSTOKENEXPIRATIONMILLIS: ${JWT_ACCESS_EXPIRATION_MS:-86400000}
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       FCM_KEY_JSON: /app/config/fcm-service-account.json
       JAVA_OPTS: "-XX:+UseG1GC -XX:MaxRAMPercentage=65.0"
     volumes:
       # FCM 서비스 계정 JSON은 서버에만 두고 마운트 (이미지/저장소에 포함 금지)
       - ./secrets/fcm-service-account.json:/app/config/fcm-service-account.json:ro
+      - ./secrets/token-private.pem:/app/config/token-private.pem:ro
+      - ./secrets/token-public.pem:/app/config/token-public.pem:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -56,9 +72,10 @@ services:
 
   # GeekChat — 별도 JVM 프로세스 (모노레포 geekchat/ 서브빌드, /chat 경로로 nginx 라우팅)
   geekchat:
-    image: ghcr.io/${GHCR_OWNER}/ssa-geekchat:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER}/ssa-geekchat:${IMAGE_TAG:?IMAGE_TAG가 필요하다. 배포할 git sha를 셸 환경변수로 넘긴다}
     container_name: ssa-geekchat
     restart: always
+    logging: *default-logging
     environment:
       SERVER_SERVLET_CONTEXT_PATH: /chat
       DB_HOST: ${GEEKCHAT_DB_HOST}
@@ -68,22 +85,25 @@ services:
       DB_PASSWORD: ${GEEKCHAT_DB_PASSWORD}
       DB_SSLMODE: require
       DB_SCHEMA: ${GEEKCHAT_DB_SCHEMA:-geekchat}
-      # 첫 배포만 update로 스키마 생성 후 validate로 되돌릴 것
+      # 스키마는 geekchat의 Flyway가 만들고 바꾼다. 새 환경에서도 validate로 둔다
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${GEEKCHAT_DDL_AUTO:-validate}
+      # 지금 이미지는 읽지 않는다. 계정 병합 S5 전의 이미지로 되돌릴 때 필요해 S6까지 둔다(README 롤백)
       JWT_SECRET: ${GEEKCHAT_JWT_SECRET}
+      # SSA가 서명한 토큰을 검증할 공개키. 개인키는 이 컨테이너에 두지 않는다
+      SSA_PUBLIC_KEYS_PATH: /app/config/token-public.pem
+      # 채팅 아이디를 바꿀 때 다른 회원의 SSA 로그인 아이디인지 이 스키마의 account에서 확인한다.
+      # GEEKCHAT_DB_USERNAME의 역할이 읽지 못하면 geekchat이 기동을 거부한다(README §5)
+      SSA_DB_SCHEMA: ssa
       FRONTEND_URL: ${GEEKCHAT_FRONTEND_URL:-http://localhost:3000}
       # 추가 허용 origin (CSV). FRONTEND_URL은 단일값이라 로컬 개발·프리뷰 도메인을
       # 동시에 못 담는다. app.frontend-origin-patterns에 바인딩되어 REST CORS와
       # WS 핸드셰이크 양쪽에 적용된다. 예: http://localhost:3000,https://*.vercel.app
       APP_FRONTEND_ORIGIN_PATTERNS: ${GEEKCHAT_FRONTEND_ORIGIN_PATTERNS:-}
-      OAUTH_CALLBACK_URL: ${GEEKCHAT_OAUTH_CALLBACK_URL:-http://localhost/chat/auth/callback}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
-      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
       AI_CHAT_PROVIDER: ${AI_CHAT_PROVIDER:-anthropic}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       JAVA_OPTS: "-XX:+UseG1GC -XX:MaxRAMPercentage=60.0 -XX:MaxMetaspaceSize=192m"
+    volumes:
+      - ./secrets/token-public.pem:/app/config/token-public.pem:ro
     networks: [app_network]
     mem_limit: 1024m
     healthcheck:
@@ -98,6 +118,7 @@ services:
     image: redis:7.2
     container_name: ssa-redis
     restart: always
+    logging: *default-logging
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
       - redis_data:/data
@@ -113,6 +134,7 @@ services:
     image: confluentinc/cp-zookeeper:7.3.2
     container_name: ssa-zookeeper
     restart: always
+    logging: *default-logging
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       KAFKA_HEAP_OPTS: "-Xmx256m -Xms128m"
@@ -123,6 +145,7 @@ services:
     image: confluentinc/cp-kafka:7.3.2
     container_name: ssa-kafka
     restart: always
+    logging: *default-logging
     depends_on:
       - zookeeper
     environment:

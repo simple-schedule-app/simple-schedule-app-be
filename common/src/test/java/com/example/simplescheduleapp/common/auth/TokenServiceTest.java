@@ -32,7 +32,7 @@ class TokenServiceTest {
     @DisplayName("발급한 토큰에서 memberId와 role을 그대로 복원한다")
     @Test
     void roundTripMemberIdAndRole() {
-        Token token = tokenService.createToken(1L, Role.TUTOR);
+        Token token = tokenService.createToken(1L, Role.TUTOR, "jungsehui");
 
         assertThat(tokenService.extractMemberId(token.accessToken())).isEqualTo(1L);
         assertThat(tokenService.extractRole(token.accessToken())).isEqualTo(Role.TUTOR);
@@ -57,7 +57,7 @@ class TokenServiceTest {
     @Test
     void expiredTokenThrows() {
         TokenService shortLived = new TokenService(new TokenProperty(TEST_SECRET, -1_000L));
-        Token token = shortLived.createToken(3L, Role.STUDENT);
+        Token token = shortLived.createToken(3L, Role.STUDENT, "jungsehui");
 
         assertThatThrownBy(() -> tokenService.extractMemberId(token.accessToken()))
                 .isInstanceOf(ApplicationException.class);
@@ -104,7 +104,7 @@ class TokenServiceTest {
         String otherSecret = Base64.getUrlEncoder().encodeToString(
                 "another-test-only-secret-key-that-is-definitely-not-the-real-one-64b!".getBytes());
         TokenService otherService = new TokenService(new TokenProperty(otherSecret, 3_600_000L));
-        Token forged = otherService.createToken(4L, Role.STUDENT);
+        Token forged = otherService.createToken(4L, Role.STUDENT, "jungsehui");
 
         assertThatThrownBy(() -> tokenService.extractMemberId(forged.accessToken()))
                 .isInstanceOf(ApplicationException.class)

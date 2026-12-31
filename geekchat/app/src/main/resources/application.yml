@@ -10,6 +10,12 @@ spring:
     # prod: eager init so bean-wiring errors fail at startup, not on first request.
     lazy-initialization: false
 
+  autoconfigure:
+    # Nobody logs in here (tokens come from SSA) and the filter chain has no form or basic login, so Boot's fallback
+    # in-memory user would never be used; it only logged a generated password on each start.
+    # A list property: a profile yml that sets it replaces this list instead of adding to it.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
   datasource:
     # PostgreSQL (Supabase managed Postgres in prod). Host/port/creds come from env — use the
     # Supabase pooler host (…​.pooler.supabase.com), username `postgres.<project-ref>`. SSL required.
@@ -27,10 +33,15 @@ spring:
       idle-timeout: 300000
       max-lifetime: 1200000
       leak-detection-threshold: 30000
+      data-source-properties:
+        # By default the driver puts the refused row (message bodies, emails, password hashes) into the exception
+        # message, and that is logged. The error itself and the constraint name stay. (DbErrorLogPrivacyTest)
+        logServerErrorDetail: false
 
   jpa:
     open-in-view: false
     hibernate:
+      # Only checks that the entities fit the schema. Flyway makes the changes.
       ddl-auto: validate
     properties:
       hibernate:
@@ -40,6 +51,18 @@ spring:
         order_inserts: true
         order_updates: true
         format_sql: false
+
+  # Every schema change is a migration in db/migration. Production had its tables before Flyway: there V1 is recorded
+  # as the baseline and not run. An empty schema gets V1 and everything after it.
+  flyway:
+    baseline-on-migrate: true
+    baseline-version: 1
+    # Named, not left to the connection's search_path: on the Supabase pooler that may be another schema, and Flyway
+    # would then report success without touching this one.
+    schemas: ${DB_SCHEMA:geekchat}
+    default-schema: ${DB_SCHEMA:geekchat}
+    # A missing schema means a wrong name or a wrong database: refuse to start instead of starting on new, empty tables.
+    create-schemas: false
 
   jackson:
     # Boot 4 defaults to Jackson 3; align mapper defaults with Jackson 2 (ISO-8601 dates,
@@ -62,6 +85,13 @@ spring:
 
 server:
   port: ${PORT:8080}
+  servlet:
+    context-parameters:
+      # Longest WebSocket text message, all its frames together, in characters (Tomcat's default is 8192). A longer
+      # one closes the connection with 1009 and no error frame, so this stays well above Message.MAX_CONTENT_LENGTH:
+      # content of that length fits even if a client escapes every character to \uXXXX. Tomcat allocates 2 bytes per
+      # character for each connection up front (64 KB here, at most 200 connections below).
+      "[org.apache.tomcat.websocket.textBufferSize]": 32768
   tomcat:
     accept-count: 10
     max-connections: 200
@@ -70,21 +100,14 @@ server:
       min-spare: 2
 
 app:
-  jwt:
-    # No default — prod MUST provide JWT_SECRET (>= 32 bytes) or the app fails to start.
-    secret: ${JWT_SECRET}
-    access-token-expiry: 15m
-    refresh-token-expiry-days: 14
+  ssa:
+    # PEM file with SSA's public keys. Set but unreadable: the app does not start. Not set: every token is refused.
+    public-keys-path: ${SSA_PUBLIC_KEYS_PATH:}
+    # SSA's schema in this same database, to refuse another member's login id as a chat username. Set but not readable:
+    # the app does not start. Not set: such a username is accepted.
+    schema: ${SSA_DB_SCHEMA:}
   frontend-url: ${FRONTEND_URL:http://localhost:3000}
   # 추가 허용 origin (CSV). frontend-url 하나로는 로컬 개발·배포·프리뷰를 동시에
   # 담을 수 없어 분리한다. REST CORS(SecurityConfig)와 WS 핸드셰이크(WebSocketConfig)가
   # 같은 목록을 쓰며, 와일드카드(https://*.vercel.app)를 지원한다.
   frontend-origin-patterns: ${APP_FRONTEND_ORIGIN_PATTERNS:}
-  oauth:
-    callback-url: ${OAUTH_CALLBACK_URL:http://localhost:8080/auth/callback}
-    google:
-      client-id: ${GOOGLE_CLIENT_ID:}
-      client-secret: ${GOOGLE_CLIENT_SECRET:}
-    naver:
-      client-id: ${NAVER_CLIENT_ID:}
-      client-secret: ${NAVER_CLIENT_SECRET:}

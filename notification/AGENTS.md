@@ -14,7 +14,7 @@
 ## 규칙
 - `spring.jpa.open-in-view: false`(설정 위치: `app`의 `application*.yml`) 변경 금지 — SSE Emitter로 인한 커넥션 고갈 방지
 - Emitter는 타임아웃·에러 시 반드시 제거(누수 방지). 등록/해제 코드 변경 시 QA 필수
-- FCM 재시도는 실패 알림을 `FailedNotification`으로 저장하고 `NotificationRetryScheduler`가 10분마다 최대 3회 재처리한다(spring-retry 의존은 Boot 4에서 제거됨). 실패 알림 유실 정책 변경 시 사용자 확인
+- FCM 재시도는 실패 알림을 `FailedNotification`으로 저장하고 `NotificationRetryScheduler`가 10분 간격으로 알림마다 최대 2회 재시도한다(첫 발송을 포함해 3회. spring-retry 의존은 Boot 4에서 제거됨). 실패 알림 유실 정책 변경 시 사용자 확인
 - FCM 서비스 계정 JSON(`ssa-fcm-firebase-adminsdk-*.json`)은 gitignore 유지 — 절대 커밋 금지
 
 ## 알려진 부채 (수정 시 확인)

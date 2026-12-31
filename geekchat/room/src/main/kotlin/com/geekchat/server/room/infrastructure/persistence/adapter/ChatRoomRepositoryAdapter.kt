@@ -30,6 +30,10 @@ class ChatRoomRepositoryAdapter(
     override fun save(chatRoom: ChatRoom): ChatRoom =
         jpaRepository.save(ChatRoomJpaEntity.fromDomain(chatRoom)).toDomain()
 
+    @Transactional
+    override fun recordMessageAt(roomId: String, at: Instant): Boolean =
+        jpaRepository.recordMessageAt(roomId, at, Instant.now()) > 0
+
     override fun countMembers(roomId: String): Int =
         jpaRepository.countMembers(roomId)
 
@@ -68,6 +72,10 @@ class ChatRoomMemberRepositoryAdapter(
             ChatRoomMemberJpaEntity.fromDomain(member, userEntity, chatRoomEntity),
         ).toDomain()
     }
+
+    @Transactional
+    override fun advanceLastReadAt(userId: String, chatRoomId: String, readAt: Instant): Boolean =
+        jpaRepository.advanceLastReadAt(userId, chatRoomId, readAt, Instant.now()) > 0
 
     override fun existsByUserIdAndChatRoomId(userId: String, chatRoomId: String): Boolean =
         jpaRepository.existsByUserIdAndChatRoomId(userId, chatRoomId)

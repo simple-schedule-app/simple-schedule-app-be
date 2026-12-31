@@ -55,6 +55,10 @@ class UserJpaEntity(
     createdAt: Instant = Instant.now(),
     updatedAt: Instant = Instant.now(),
     deletedAt: Instant? = null,
+
+    // Not updatable: save() writes back the whole row it read, and could undo a link made in between.
+    @Column(name = "account_id", unique = true, updatable = false)
+    var accountId: Long? = null,
 ) : SoftDeletableJpaEntity(id, createdAt, updatedAt, deletedAt) {
 
     fun toDomain(): User = User(
@@ -69,6 +73,7 @@ class UserJpaEntity(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        accountId = accountId,
     )
 
     companion object {
@@ -84,6 +89,7 @@ class UserJpaEntity(
             createdAt = user.createdAt,
             updatedAt = user.updatedAt,
             deletedAt = user.deletedAt,
+            accountId = user.accountId,
         )
     }
 }

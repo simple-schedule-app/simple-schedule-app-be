@@ -82,6 +82,7 @@ class TutorLectureEnrollmentServiceTest extends ApplicationWithKafkaTest {
         given(lectureRepository.getByLectureId(1L)).willReturn(lecture);
         given(studentRepository.getById(studentId)).willReturn(student);
         given(lecture.enroll(studentId)).willReturn(enrollment);
+        given(lectureEnrollmentRepository.save(enrollment)).willReturn(enrollment);
         given(lecture.getTitle()).willReturn(lectureTitle);
         given(lecture.getTutorId()).willReturn(tutorId);
         given(student.getId()).willReturn(studentId);

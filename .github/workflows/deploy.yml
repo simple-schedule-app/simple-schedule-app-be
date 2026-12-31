@@ -14,9 +14,11 @@
 #   DEPLOY_USER           : 배포 계정 (sudo 없이 docker 그룹 권한만 가진 전용 계정 권장)
 #
 # 필요한 GitHub 환경 변수 (Settings > Environments > prod > Environment variables, 시크릿이 아니다):
-#   DEPLOY_NETWORK        : 배포 서버에 붙는 경로. 소문자 direct면 공인 IP로 바로 SSH하고 WireGuard 단계를
-#                           건너뛴다(이때 WG_* 시크릿은 필요 없다). 없거나 다른 값이면 지금처럼 WireGuard다.
-#                           오타(Direct 등)는 WireGuard 경로로 가서 터널 단계에서 실패한다.
+#   DEPLOY_NETWORK        : 배포 서버에 붙는 경로. 값은 소문자 direct로 적는다. direct면 공인 IP로 바로 SSH하고
+#                           WireGuard 단계를 건너뛰며, 이때 WG_* 시크릿은 필요 없다. 비교는 대소문자를 가리지 않아
+#                           Direct, DIRECT도 direct로 간다(단계 if 표현식의 규칙이고, Verify SSH connectivity의
+#                           실패 안내도 같은 규칙). 없거나 그 밖의 값이면 지금처럼 WireGuard다. 오타(drect 등)도
+#                           WireGuard 경로로 가므로 WG_* 시크릿이 없으면 터널 단계에서 실패한다.
 name: Deploy
 
 on:
@@ -189,7 +191,8 @@ jobs:
             fi
             echo "attempt $i failed; retrying in 15s..."; sleep 15
           done
-          if [ "$DEPLOY_NETWORK" = "direct" ]; then
+          # WireGuard 단계의 if 표현식은 대소문자를 가리지 않는다(Direct도 건너뜀). 안내도 소문자로 바꿔 같은 규칙으로 고른다.
+          if [ "${DEPLOY_NETWORK,,}" = "direct" ]; then
             echo "::error::공인 IP로 서버 SSH 불가. 보안 목록의 22번, 배포 키(DEPLOY_SSH_KEY), 계정(DEPLOY_USER), 호스트 키 고정(DEPLOY_SSH_KNOWN_HOSTS)을 확인하세요."
           else
             echo "::error::WireGuard 터널로 서버 SSH 불가. 동일 피어 키를 쓰는 다른 기기(개인 노트북)의 터널이 Active인지 확인 후 re-run 하세요. 키, 계정, authorized_keys, 호스트 키 고정이 틀려도 같은 증상입니다."
@@ -217,12 +220,33 @@ jobs:
       # nginx는 사라진 옛 IP로 계속 연결을 시도한다.
       # 2026-08-02 릴리스에서 이 두 가지가 각각 전면 502와 SSE 301을 일으켰다.
       # restart는 DNS 재해석까지 하므로 reload가 아니라 restart여야 한다.
+      # compose가 아니라 docker로 부른다. compose 파일은 IMAGE_TAG를 기본값 없이 요구해서, 태그 없이
+      # compose를 부르면 exec라도 보간 단계에서 실패하고 뒤의 restart까지 돌지 않는다.
       - name: Restart nginx (설정 재적용 + upstream DNS 재해석)
         run: |
           ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            "cd /opt/ssa && \
-             docker compose -f docker-compose.prod.yml --env-file .env exec -T nginx nginx -t && \
+            "docker exec ssa-nginx nginx -t && \
              docker restart ssa-nginx"
+
+      # 아래 스모크의 401은 "nginx가 백엔드에 닿는다"까지만 증명한다. 배포가 실패해 옛 컨테이너가
+      # 그대로 떠 있어도 401은 나온다(2026-09-04, 09-12 릴리스에서 손으로 확인). 그래서 먼저
+      # "지금 도는 컨테이너가 이번 커밋의 이미지인가"를 대조한다. CD가 이미지를 github.sha로
+      # 태깅하므로 컨테이너의 이미지 태그를 읽어 비교하면 되고, 앱 코드나 노출 엔드포인트는 필요 없다.
+      # (docs/superpowers/plans/2026-09-05-cd-smoke-identity-check.md)
+      # 빈 문자열끼리의 비교는 참이 되므로, inspect 실패와 빈 태그를 먼저 실패로 돌린다. 명령이
+      # 실패했을 때 통과하는 검사는 없는 것보다 나쁘다.
+      # 수동 롤백 뒤에는 이 단계가 반드시 실패한다. 롤백 절차에서는 Deploy를 재실행하지 않는다(런북 §5 롤백).
+      - name: Verify deployed image identity (배포된 것이 이번 커밋인지)
+        run: |
+          ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
+            'set -e
+             expected="${{ github.sha }}"
+             if [ -z "$expected" ]; then echo "::error::기대 SHA가 비어 있다"; exit 1; fi
+             image=$(docker inspect --format "{{.Config.Image}}" ssa-app) || { echo "::error::ssa-app 컨테이너를 찾을 수 없다 (inspect 실패)"; exit 1; }
+             running="${image##*:}"
+             if [ -z "$running" ] || [ "$running" = "$image" ]; then echo "::error::이미지 태그를 읽지 못했다: image=$image"; exit 1; fi
+             if [ "$running" != "$expected" ]; then echo "::error::배포된 이미지가 이번 커밋이 아니다. running=$running expected=$expected"; exit 1; fi
+             echo "identity OK ($image)"'
 
       # 배포가 실제로 살아났는지 확인한다. 위 단계까지 성공해도 nginx가 백엔드에 닿지
       # 못하면 전면 502이므로, 여기서 잡지 않으면 초록 배포로 장애가 나간다.
@@ -230,16 +254,20 @@ jobs:
       # 글로브 패턴으로 해석해 "no matches found"로 명령 자체를 실행하지 않는다(bash와 다름).
       # 2026-08-13 배포에서 이것 때문에 curl이 아예 돌지 않아 000이 나왔고, 운영은 멀쩡한데
       # 스모크만 거짓 실패했다.
+      # geekchat도 같은 루프에서 본다. geekchat의 /health는 DB가 끊겨도 200을 주고 본문의 status만
+      # degraded로 바꾸므로, 상태 코드가 아니라 본문의 "status":"ok"로 판정한다. geekchat은 healthcheck의
+      # start_period가 40초이고 첫 배포는 전 컨테이너가 다시 뜨므로, 시도를 12회(약 2분)로 둔다.
       - name: Smoke test (배포 성공 판정)
         run: |
           ssh -i ~/.ssh/deploy_key ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            'for i in 1 2 3 4 5 6; do
+            'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
                code=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost/lectures/search?keyword=smoke" || echo 000)
-               # 401 = 인증 게이트까지 도달(정상). 5xx/000 = nginx가 백엔드에 못 닿음
-               if [ "$code" = "401" ]; then echo "smoke OK (401 — 게이트 도달)"; exit 0; fi
-               echo "attempt $i: HTTP $code — 10s 후 재시도"; sleep 10
+               chat=$(curl -s "http://localhost/chat/health" || true)
+               # app: 401 = 인증 게이트까지 도달(정상). 5xx/000 = nginx가 백엔드에 못 닿음
+               if [ "$code" = "401" ] && echo "$chat" | grep -Eq "\"status\" *: *\"ok\""; then echo "smoke OK (app 401 게이트 도달, chat status ok)"; exit 0; fi
+               echo "attempt $i: app HTTP $code, chat ${chat:-응답 없음}. 10s 후 재시도"; sleep 10
              done
-             echo "::error::스모크 실패 — nginx→app 경로 확인 필요 (마지막 코드 $code)"
+             echo "::error::스모크 실패. app 코드 $code(401이어야 함), chat 본문 ${chat:-없음}(status ok여야 함)"
              exit 1'
 
       - name: Teardown WireGuard

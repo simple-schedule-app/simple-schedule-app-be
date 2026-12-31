@@ -14,6 +14,8 @@ data class User(
     val createdAt: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now(),
     val deletedAt: Instant? = null,
+    /** The SSA account this user belongs to (`ssa.account.id`). At most one user per account. */
+    val accountId: Long? = null,
 ) {
     companion object {
         const val MAX_NICKNAME_LENGTH = 20
@@ -27,27 +29,18 @@ data class User(
         return copy(username = username, updatedAt = Instant.now())
     }
 
+    /** The whitespace around [nickname] is dropped. */
     fun withUpdatedProfile(nickname: String): User {
-        require(nickname.isNotBlank() && nickname.length <= MAX_NICKNAME_LENGTH) {
-            "Nickname must be 1-$MAX_NICKNAME_LENGTH characters"
-        }
-        return copy(nickname = nickname, updatedAt = Instant.now())
+        val name = nickname.trim()
+        require(Nickname.isAllowed(name)) { "Nickname is not allowed" }
+        return copy(nickname = name, updatedAt = Instant.now())
     }
-
-    fun withPassword(hash: String): User =
-        copy(passwordHash = hash, updatedAt = Instant.now())
-
-    fun withRole(role: UserRole): User =
-        copy(role = role, updatedAt = Instant.now())
-
-    fun isAdmin(): Boolean = role == UserRole.ADMIN
-
-    fun hasPassword(): Boolean = passwordHash != null
 
     fun isActive(): Boolean = status == UserStatus.ACTIVE
 
     /**
-     * Anonymizes the user for withdrawal:
+     * Anonymizes the user for withdrawal. Nothing calls it now: chat's own withdrawal is closed, and SSA's, which will,
+     * is not there yet (M13 of docs/plans/account-full-merge.md).
      * - Clears identifying fields (email, profileImageUrl, passwordHash)
      * - Replaces nickname with a deterministic placeholder
      * - Sets status to WITHDRAWN (login blocked)
@@ -55,7 +48,8 @@ data class User(
      * Messages and rooms are preserved (handled by service layer).
      */
     fun anonymize(): User {
-        val placeholder = "deleted_user_${id.replace("-", "").take(8)}"
+        // 13-character prefix + 7 hex = 20, the nickname column's length (varchar(20)); 8 hex made withdrawal fail.
+        val placeholder = "${Nickname.WITHDRAWN_PREFIX}${id.replace("-", "").take(7)}"
         return copy(
             nickname = placeholder,
             username = null,

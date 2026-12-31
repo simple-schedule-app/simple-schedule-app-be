@@ -14,7 +14,9 @@ import com.example.simplescheduleapp.notification.application.port.out.GetEnroll
 import com.example.simplescheduleapp.notification.application.port.out.EnrolledStudentsPort;
 import com.example.simplescheduleapp.notification.domain.FailedNotification;
 import com.example.simplescheduleapp.notification.domain.FailedNotificationRepository;
+import com.example.simplescheduleapp.sse.application.SseConnection;
 import com.example.simplescheduleapp.sse.application.SseConnectionPublisher;
+import com.example.simplescheduleapp.sse.application.SseConnectionRegistry;
 import com.example.simplescheduleapp.sse.infrastructure.redis.RedisClientManager;
 import com.google.api.core.ApiFutures;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -26,6 +28,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
 import java.util.List;
@@ -50,6 +53,9 @@ class NotificationIntegrationTest {
 
     @Autowired
     private KafkaTemplate<String, Object> kafkaTemplate;
+
+    @Autowired
+    private SseConnectionRegistry sseConnectionRegistry;
 
     // 실제 로직을 호출하면서도 특정 메서드를 Mocking하기 위해 @MockitoSpyBean 사용
     @MockitoSpyBean
@@ -106,15 +112,24 @@ class NotificationIntegrationTest {
             List<Long> studentIds = List.of(TARGET_MEMBER_ID);
             GetEnrolledStudentInfosResponse response = new GetEnrolledStudentInfosResponse("테스트 강의", "메모", studentIds);
             given(courseClient.getEnrolledStudentInfosByLectureId(LECTURE_ID)).willReturn(response);
+            // 실제 SSE 연결이 이 인스턴스 등록부에 있어야 "연결 상태"다. 접속 표시만 true면 구독 쪽이 연결을 찾지 못해
+            // FCM으로 대체한다(전체 검토 B10).
+            SseConnection connection = new SseConnection(new SseEmitter());
+            sseConnectionRegistry.add(TARGET_MEMBER_ID, connection);
+            try {
+                // when
+                kafkaTemplate.send(KafkaTopics.COURSE_EVENT_TOPIC, message);
 
-            // when
-            kafkaTemplate.send(KafkaTopics.COURSE_EVENT_TOPIC, message);
-
-            // then
-            await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
-                verify(sseConnectionPublisher, times(1)).publishSseNotification(any(NotificationRequest.class));
-                verify(fcmService, never()).sendFcmNotification(any());
-            });
+                // then
+                // SSE 발행 직후 한 번만 보면 뒤늦은 FCM 대체 발송을 놓친다. 500ms 동안 계속 참인지 본다.
+                await().atMost(Duration.ofSeconds(30)).during(Duration.ofMillis(500)).untilAsserted(() -> {
+                    verify(sseConnectionPublisher, times(1)).publishSseNotification(any(NotificationRequest.class));
+                    verify(fcmService, never()).sendFcmNotification(any());
+                });
+            } finally {
+                // 단언이 실패해도 연결을 걷는다. 남으면 같은 컨텍스트를 쓰는 다른 테스트가 이 회원을 접속 중으로 본다.
+                sseConnectionRegistry.remove(TARGET_MEMBER_ID, connection);
+            }
         }
 
         @Test
@@ -150,7 +165,7 @@ class NotificationIntegrationTest {
         void SSE_미연결_및_FCM_전송_실패_시_최종적으로_실패_알림을_DB에_저장한다() {
             // given
             FcmToken fcmToken = new FcmToken(TARGET_MEMBER_ID, "test-token");
-            given(fcmTokenRepository.getByMemberId(TARGET_MEMBER_ID)).willReturn(fcmToken);
+            given(fcmTokenRepository.findAllByMemberId(TARGET_MEMBER_ID)).willReturn(List.of(fcmToken));
             KafkaLectureEventMessage message = KafkaLectureEventMessage.create(
                     "total-fail-uuid", LectureEventType.LECTURE_UPDATED, LECTURE_ID, null, 10L, "테스트 강의", "강의가 수정되었습니다");
 

@@ -18,12 +18,11 @@ class ChatEventListener(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * Register the user's live sessions with the room on join. Synchronous (plain
-     * @EventListener, runs inline at the publish point) so timing matches the former
-     * direct ChatRoomService/InviteLinkService -> broadcaster.joinRoom call. This is
-     * in-memory session bookkeeping with no transaction-commit ordering constraint.
+     * Subscribe the user's live sessions to the room once the membership is committed. Before that, a join that
+     * rolls back would leave a non-member receiving the room's messages until they disconnect. Not @Async: the
+     * user must be subscribed before the join response goes out.
      */
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onRoomMemberJoined(event: RoomMemberJoined) {
         broadcaster.joinRoom(event.userId, event.roomId)
     }
@@ -102,8 +101,10 @@ class ChatEventListener(
         log.info("room_expiring_broadcast roomId={} expiresAt={}", event.roomId, event.expiresAt)
     }
 
+    // After the commit, like new_message: a client that refetches on room_expired must not get the room back,
+    // and a delete that rolls back must not be announced.
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onRoomExpired(event: RoomExpired) {
         broadcaster.broadcastToRoom(
             roomId = event.roomId,
@@ -115,8 +116,9 @@ class ChatEventListener(
         log.info("room_expired_broadcast roomId={}", event.roomId)
     }
 
+    // After the commit, for the same reason as room_expired: the scheduler hard-deletes in the same transaction.
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onMessageExpired(event: MessageExpired) {
         broadcaster.broadcastToRoom(
             roomId = event.roomId,

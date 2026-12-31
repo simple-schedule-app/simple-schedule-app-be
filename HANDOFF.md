@@ -6,9 +6,11 @@
 
 2026-10-20 (KST). 기준 커밋: develop `9d77af8`, main `e53fa71`.
 
+2026-12-06: 낡은 줄만 고쳤다(§2 배포 경로, §7 SSE 연결 수, §8 첫 두 행). 나머지는 2026-10-20 기준이다.
+
 ## 2. 프로젝트 한 줄 요약
 
-과외, 강의 수강신청 스케줄 앱 백엔드다. Spring Boot 4.1 / Java 21 모듈러 모놀리스(`app` 단일 JVM = course + notification)와 별도 Kotlin 앱 `geekchat`으로 이뤄진다. 운영 DB는 Supabase PostgreSQL(스키마 `ssa`, `geekchat`)이고, 배포는 main 푸시 → GHCR → WireGuard → SSH compose다. 에이전트 지침의 정본은 [AGENTS.md](AGENTS.md)다.
+과외, 강의 수강신청 스케줄 앱 백엔드다. Spring Boot 4.1 / Java 21 모듈러 모놀리스(`app` 단일 JVM = course + notification)와 별도 Kotlin 앱 `geekchat`으로 이뤄진다. 운영 DB는 Supabase PostgreSQL(스키마 `ssa`, `geekchat`)이고, 배포는 main 푸시 → GHCR → SSH compose다(옛 서버는 WireGuard 경유, Oracle은 저장소 변수 `DEPLOY_NETWORK=direct`로 바로 SSH). 에이전트 지침의 정본은 [AGENTS.md](AGENTS.md)다.
 
 ## 3. 직전 세션들에서 한 일 (2026-10-02 릴리스 이후)
 
@@ -18,7 +20,7 @@
 - ✅ [#86](https://github.com/simple-schedule-app/simple-schedule-app-be/pull/86) `dda418c` 밀려난 SSE 커넥션의 정리가 같은 회원의 새 커넥션을 지우지 않게 했다. 테스트 5개: [SseSupersededConnectionTest](notification/src/test/java/com/example/simplescheduleapp/sse/presentation/SseSupersededConnectionTest.java)
 - ✅ [#87](https://github.com/simple-schedule-app/simple-schedule-app-be/pull/87) `dacf3da` `SseController` 설명 정정(웹도 `EventSourcePolyfill`로 SSE를 쓴다)
 - ✅ [#89](https://github.com/simple-schedule-app/simple-schedule-app-be/pull/89) `9d77af8` 새 운영 서버 기준 배포 런북. FCM 키 권한을 600에서 644로 바로잡았다(§7)
-- 🔶 [#88](https://github.com/simple-schedule-app/simple-schedule-app-be/pull/88) SSE 회원당 다중 연결 구현 계획. open, 오너 승인 대기. 브랜치 `docs/sse-multi-connection-plan`
+- ✅ [#88](https://github.com/simple-schedule-app/simple-schedule-app-be/pull/88) `6f2f8ab` SSE 회원당 다중 연결 구현 계획(develop 머지). 오너 승인 2026-10-23(기존 테스트 변경 포함, Native). 구현은 첫 Oracle 배포 뒤에 시작한다
 - 🔶 [#90](https://github.com/simple-schedule-app/simple-schedule-app-be/pull/90) 릴리스 PR(develop → main). open, CI 통과(7m35s, 8m3s). **머지 보류**: 새 서버 준비를 오너가 확인한 뒤 머지한다(2026-10-19 오너 결정)
 - 운영 사건: 2026-10-18 운영 서버가 교체됐다. 옛 `10.64.212.20`은 내려갔고 `.env`, FCM 키, 볼륨이 남지 않았다. 새 서버 `10.64.212.40`(`agent-worker`, Rocky Linux 10.2)은 관리자의 에이전트 작업과 같은 VM을 쓰는 공유 호스트이고, 2026-10-19 기준 아무것도 배포되지 않았다. 그래서 운영 서비스는 지금 멈춰 있다
 - 그 전 이력 요약: 2026-08-02 단일 JVM 대점프 릴리스(Boot 4.1, ADR-0004, ADR-0005, Flyway 최초 실행). 2026-10-02 릴리스 [#82](https://github.com/simple-schedule-app/simple-schedule-app-be/pull/82)(account P1, 운영 `ddl-auto: validate`, Kafka 재시도 수정, 의존성 업그레이드)가 옛 서버의 마지막 성공 배포다(`e53fa71`)
@@ -36,7 +38,7 @@
 
 1. **새 서버 준비 → #90 머지(운영 배포).** 오너와 관리자가 한다. 순서:
    1. 관리자에게 계정을 요청한다.
-   2. [deploy/README.md](deploy/README.md) §1을 따른다: Docker CE, `/opt/ssa`, `.env`(600), FCM 키(644), SELinux.
+   2. [deploy/README.md](deploy/README.md) §1을 따른다: Docker CE, `/opt/ssa`, `.env`(600), FCM 키(644), 토큰 키 쌍(644), SELinux.
    3. §2에서 시크릿 4개를 갱신한다(`DEPLOY_SSH_KEY`는 새로 발급).
    4. 노트북에서 접속 점검을 한 뒤 WireGuard를 끈다.
    5. 오너 확인을 받고 #90을 머지한다.
@@ -47,11 +49,10 @@
    JOIN ssa.schedule s ON s.schedule_id = sl.schedule_id
    WHERE s.deleted_date IS NULL AND s.end_time > now() - interval '1 day';
    ```
-   행이 있으면 남은 정원(정원에서 신청 수를 뺀 값)으로 정원 키와 마감 키를 다시 넣어야 한다. 그 절차와 도구는 아직 없다(확인 필요).
+   행이 있어도 손으로 넣을 필요는 없다. `SpecialLectureCapacityReconcileScheduler`([course/.../lecture/special/application/](course/src/main/java/com/example/simplescheduleapp/lecture/special/application/SpecialLectureCapacityReconcileScheduler.java))가 기동 직후와 10분마다 "끝나지 않았는데 정원 키가 없는 특강"을 DB 기준(정원에서 신청 수를 뺀 값)으로 SET NX 되살린다. 있는 키는 건드리지 않는다. 첫 기동 뒤 `docker logs ssa-app | grep "되살렸다"`로 복구 건수를 보고 위 쿼리의 행 수와 맞는지 확인한다.
 3. **오너 결정 대기:**
    - 공유 호스트에서 CI 키에 docker 그룹(사실상 root 권한)을 줄지, 관리자와 정한다.
    - 시크릿 재발급 범위. 전부 재발급을 권한다.
-   - #88 다중 연결 계획의 승인과 실행 방식.
    - 터널 ① realip 구현 승인.
 4. **남은 부채:**
    - 시크릿 로테이션.
@@ -92,7 +93,7 @@ memguard -- ./gradlew --max-workers=2 buildAll                      # CI와 같�
 - nginx는 `up -d`로 갱신되지 않는다. CD가 `docker restart ssa-nginx`를 하고(reload가 아니라 restart여야 upstream DNS를 다시 푼다), 스모크는 401이어야 통과다.
 - FCM 키는 644여야 한다. 앱 컨테이너 사용자 `spring`이 읽어야 하므로, 600이면 `FcmConfig`가 기동을 멈춘다. 키는 `secrets` 디렉터리의 700 권한이 지킨다.
 - 원격 명령의 URL은 따옴표로 감싼다. 옛 서버 셸 zsh가 `?`를 글로브로 먹어 2026-08-13 스모크가 거짓으로 실패했다. 새 서버의 셸은 확인 필요.
-- `JWT_SECRET`은 base64url이어야 한다. GHCR pull은 CI의 `GITHUB_TOKEN`으로만 된다(gh CLI 토큰엔 `read:packages`가 없다). Supabase는 세션 풀러 호스트로 붙는다(direct 호스트는 IPv6 전용).
+- 토큰은 `secrets/token-private.pem`(Ed25519)으로 서명한다. `JWT_SECRET`은 옛 이미지로 롤백할 때만 채우고, 그때는 base64url이어야 한다. GHCR pull은 CI의 `GITHUB_TOKEN`으로만 된다(gh CLI 토큰엔 `read:packages`가 없다). Supabase는 세션 풀러 호스트로 붙는다(direct 호스트는 IPv6 전용).
 
 **빌드와 테스트**
 - Gradle은 memguard 자동 감싸기 대상이 아니다. 직접 `memguard -- ./gradlew --max-workers=2 <태스크>`로 돌린다.
@@ -107,14 +108,14 @@ memguard -- ./gradlew --max-workers=2 buildAll                      # CI와 같�
 - 낙관적 락 `@Version`은 Schedule 루트에만 둔다. 자식 엔티티에 두면 Hibernate가 기동하지 못한다.
 - `KafkaEventProducer.produce()`에 `@Transactional`을 붙이지 않는다. 실패 상태 저장이 롤백된다.
 - SSE: `open-in-view: false`를 유지한다. 경로 계약을 바꾸면 [deploy/nginx/conf.d/ssa.conf](deploy/nginx/conf.d/ssa.conf)도 고친다(2026-08-02 SSE 301).
-- SSE는 지금 회원당 커넥션 하나다. 같은 계정의 두 클라이언트(탭 둘, 웹과 Android)는 번갈아 끊긴다. #86 뒤로는 이것이 정상 동작이고, 해결은 #88에서 한다.
+- SSE는 회원당 최대 10개 연결이다(`SseConnectionRegistry.MAX_CONNECTIONS_PER_MEMBER`, #101, 2026-11-03 develop 병합). 넘치면 가장 오래된 연결을 밀어내고, 알림은 그 회원의 모든 연결로 간다. 운영(main)에는 아직 나가지 않았다.
 
 ## 8. 다음 세션에서 할 첫 액션
 
 | 하려는 일 | 첫 행동 |
 |---|---|
-| 서버 준비가 끝나 배포 | 오너 확인 → §5의 2 쿼리로 진행 중 특강 확인 → WireGuard 끄기 → `gh pr merge 90 --merge` → Deploy 실행 결과와 스모크 401 확인 → [deploy/README.md](deploy/README.md) §1의 "확인" 절 |
-| #88 승인됨 | 브랜치 `docs/sse-multi-connection-plan`의 `docs/superpowers/plans/2026-10-15-sse-multi-connection.md`를 읽고 Task 1부터 |
+| 서버 준비가 끝나 배포 | #90은 2026-11-01에 병합됐고(`bdb74a5`) 그 Deploy 실행(41294656016)이 SSH 단계에서 실패했다. 오너 확인 → §5의 2 쿼리로 진행 중 특강 확인 → 그 실행 재실행(`DEPLOY_NETWORK=direct`라 WireGuard는 끌 것이 없다) → 스모크 401 확인 → [deploy/README.md](deploy/README.md) §1의 "확인" 절 |
+| 첫 Oracle 배포가 끝남 | SSE 다중 연결(계획 #88)은 #101로 develop에 들어갔다. develop이 main보다 앞선 커밋을 오너 확인 뒤 다음 릴리스로 낸다 |
 | 터널 ① 구현 승인됨 | [docs/superpowers/plans/2026-10-04-tunnel-launch-seams.md](docs/superpowers/plans/2026-10-04-tunnel-launch-seams.md)의 ① |
 | 특강 정원 키 재적재 도구 | `SpecialLectureRedisClient.initializeSpecialLecture`와 신청 수 집계를 묶는 일회성 절차부터 설계 |
 | 부채 정리 | §5의 4 목록에서 하나를 골라 계획부터 |

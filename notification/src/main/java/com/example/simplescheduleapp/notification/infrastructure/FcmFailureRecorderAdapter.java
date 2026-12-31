@@ -25,7 +25,7 @@ public class FcmFailureRecorderAdapter implements FcmFailureRecorder {
     private final FailedNotificationRepository failedNotificationRepository;
 
     @Override
-    public void recordFailure(FcmSendRequest request, String reason) {
+    public void recordFailure(FcmSendRequest request, String fcmToken, String reason) {
         FailedNotification failedNotification = new FailedNotification(
                 request.senderId(),
                 request.targetId(),
@@ -33,7 +33,7 @@ public class FcmFailureRecorderAdapter implements FcmFailureRecorder {
                 request.body(),
                 NotificationType.FCM,
                 reason
-        );
+        ).forDevice(fcmToken);
         failedNotificationRepository.save(failedNotification);
         log.info("실패한 FCM 알림을 재시도 대상으로 저장했습니다. targetId: {}", request.targetId());
     }

@@ -1,11 +1,13 @@
 # Database Schema — MySQL 8.0
 
+> 스키마의 정본은 이 문서가 아니라 Flyway 마이그레이션(`app/src/main/resources/db/migration`)이다. 아래 DDL은 MySQL 시절의 설명이며 타입과 이름이 다르다.
+
 ## 1. 개요
 
 - **DBMS**: MySQL 8.0 (utf8mb4 / utf8mb4_unicode_ci)
 - **이모지 지원**: utf8mb4 (4-byte UTF-8) — `🦊`, `😀` 등 정상 저장
 - **타임존**: 모든 timestamp는 UTC (앱이 `Instant`로 다룸)
-- **스키마 관리**: production은 `ddl-auto: validate` (사람이 관리), dev/bootstrap은 `update`
+- **스키마 관리**: production은 Flyway가 바꾸고 `ddl-auto: validate`로 확인만 한다. local은 `update`
 - **소프트 삭제**: 메시지/방은 `deleted_at` 컬럼 + Hibernate `@SQLRestriction`. **유저는 `status` enum** (`@ManyToOne` 조인 호환성 때문)
 
 ## 2. 테이블 목록
@@ -13,8 +15,8 @@
 | 테이블 | 핵심 키 | 비고 |
 |---|---|---|
 | `users` | id (UUID PK), username UNIQUE | password_hash, status, soft delete 없음 (status로 처리) |
-| `user_provider` | id PK, (provider, provider_id) UNIQUE | OAuth 연동 |
-| `refresh_token` | id PK, token UNIQUE (length 64) | rotation, hard delete |
+| `user_provider` | id PK, (provider, provider_id) UNIQUE | 쓰지 않는다(옛 OAuth 연동). 계정 병합 S6에서 지운다 |
+| `refresh_token` | id PK, token UNIQUE (length 64) | 쓰지 않는다(옛 자체 토큰). 계정 병합 S6에서 지운다 |
 | `chat_room` | id PK | type, expires_at, deleted_at (soft delete) |
 | `chat_room_member` | id PK, (user_id, chat_room_id) UNIQUE | 멤버십, joined_at, last_read_at |
 | `message` | id PK, client_message_id UNIQUE | content, expires_at, deleted_at (soft delete + 메시지는 hard delete도 사용) |
@@ -30,7 +32,9 @@ CREATE TABLE users (
   username        VARCHAR(20)            NULL UNIQUE,
   email           VARCHAR(255)           NULL,
   profile_image_url VARCHAR(1024)        NULL,
-  password_hash   VARCHAR(255)           NULL,        -- BCrypt; OAuth-only 유저는 NULL
+  password_hash   VARCHAR(255)           NULL,        -- 쓰지 않는다. 로그인은 SSA가 한다
+  account_id      BIGINT                 NULL UNIQUE, -- SSA 계정(ssa.account.id)
+  role            VARCHAR(20)   NOT NULL DEFAULT 'USER',    -- USER | ADMIN. SSA 토큰의 role이 아니라 이 값이 권한이다
   status          VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE | WITHDRAWN
   created_at      DATETIME(6)   NOT NULL,
   updated_at      DATETIME(6)   NOT NULL,
@@ -148,7 +152,6 @@ JPA `@Enumerated(EnumType.STRING)`이라 enum 변경 시 컬럼 스키마는 그
 | 도메인 | 값 | 컬럼 |
 |---|---|---|
 | `UserStatus` | `ACTIVE`, `WITHDRAWN` | `users.status` |
-| `AuthProvider` | `GOOGLE`, `NAVER` | `user_provider.provider` |
 | `ChatRoomType` | `DIRECT`, `GROUP` | `chat_room.type` |
 | `MessageType` | `TEXT`, `SYSTEM` | `message.type` |
 
@@ -168,12 +171,11 @@ JPA `@Enumerated(EnumType.STRING)`이라 enum 변경 시 컬럼 스키마는 그
 
 | 인덱스 | 쿼리 |
 |---|---|
-| `idx_user_username` | username 검색 / signup 중복 체크 |
+| `idx_user_username` | username 검색 / 채팅 아이디 중복 확인 |
 | `idx_message_room_created` | 메시지 커서 페이징 (room별 최신순) |
 | `idx_message_expires_at` | 자동삭제 스케줄러 (`WHERE expires_at <= now`) |
 | `idx_invite_link_code` | 코드로 초대 링크 조회 |
 | `uk_member` | 멤버십 중복 방지 + 유저별 방 조회 |
-| `uk_user_provider_provider` | OAuth provider 매칭 |
 
 추가 인덱스 후보 (필요 시):
 - `chat_room.expires_at` — 만료 방 스케줄러용 (현재 풀스캔이지만 방 수 적어 OK)
@@ -204,11 +206,7 @@ mysql -u root -p geekchat < v1-dump-converted.sql
 
 ## 8. 첫 부팅 (스키마 생성)
 
-새 호스트에 처음 배포할 때:
-1. `application.yml` default 프로필을 임시로 `ddl-auto: update`로 변경 (또는 환경변수 `SPRING_JPA_HIBERNATE_DDL_AUTO=update`)
-2. `docker compose up` → Hibernate가 7개 테이블 자동 생성
-3. 부팅 성공 확인 후 `validate`로 복귀
-4. (옵션) `mysqldump --no-data geekchat > schema.sql`로 스키마 백업
+스키마만 먼저 만든다(`CREATE SCHEMA geekchat;`). 없으면 앱이 기동을 거부한다. 이름이 틀렸을 때 빈 DB로 뜨는 것을 막으려는 것이다. 빈 스키마면 Flyway가 V1부터 차례로 적용해 7개 테이블을 만들고, 테이블이 이미 있는데 이력이 없으면 V1을 기준선으로 기록만 하고 V2부터 적용한다. `ddl-auto`는 `validate`로 둔다.
 
 ## 9. 자주 쓰는 쿼리
 

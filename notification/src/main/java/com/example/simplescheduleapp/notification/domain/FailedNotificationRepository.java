@@ -17,7 +17,7 @@ public interface FailedNotificationRepository {
 
     List<FailedNotification> findAll();
 
-    /** 재시도 횟수가 {@code retryCount} 미만인 대상을 최대 {@code limit}건 조회. */
+    /** 시도 횟수(첫 발송 포함)가 {@code retryCount} 미만인 대상을 최대 {@code limit}건 조회. */
     List<FailedNotification> findByRetryCountLessThan(int retryCount, int limit);
 
     /** 재시도 처리를 위해 비관적 쓰기 락을 걸고 단건 조회. */

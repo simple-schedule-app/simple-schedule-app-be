@@ -14,8 +14,13 @@ public class SseConnectionPublisher {
     private final SseMessagePublisher sseMessagePublisher;
 
     public void publishSseNotification(NotificationRequest message) {
-        log.info("Redis 를 통해 targetId: {} 에게 이벤트 발행 - title: {}, body: {}",
-                message.targetId(), message.title(), message.body());
+        // 제목과 본문은 수신자만 볼 내용이라 로그에 남기지 않는다(길이만).
+        log.info("Redis 를 통해 targetId: {} 에게 이벤트 발행 - title 길이: {}, body 길이: {}",
+                message.targetId(), lengthOf(message.title()), lengthOf(message.body()));
         sseMessagePublisher.publish(message);
+    }
+
+    private static int lengthOf(String text) {
+        return text == null ? 0 : text.length();
     }
 }

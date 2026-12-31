@@ -13,7 +13,7 @@
 |---|---|---|
 | WireGuard 개인키/PSK (개인 노트북용) | 채팅에 노출됨 | 서버 관리자(DokaDev)에게 요청해 **피어 재발급**. CI용 피어는 별도로 신규 발급 |
 | SSH 비밀번호 (`1234`) | 채팅에 노출됨 | 비밀번호 로그인 비활성화, **ed25519 키 인증 전환**, `PasswordAuthentication no` |
-| JWT 시크릿 (`application-common-local.yml`) | git 히스토리에 커밋됨 | 운영용 신규 발급(`openssl rand -base64 64`), 로컬용도 교체 권장 |
+| JWT 시크릿 (`application-common-local.yml`) | git 히스토리에 커밋됨 | 운영에 쓰지 않는다. 운영은 서버에서 만든 Ed25519 키 파일로 서명한다(§1). 로컬용도 교체 권장 |
 | DB root/1234 | git 히스토리에 커밋됨 | 운영은 `.env`의 앱 전용 계정 + 강력한 비밀번호 |
 | FCM 서비스 계정 JSON | 로컬에만 존재(커밋 안 됨, gitignore 처리됨) | Firebase 콘솔에서 키 로테이션 후 서버 `/opt/ssa/secrets/`에만 배치 |
 
@@ -58,7 +58,55 @@ sudo firewall-cmd --reload
 `.env` 구성: `deploy/.env.example`을 `/opt/ssa/.env`로 복사해 값 채움 (`chmod 600`). 2026-10 서버 교체로 옛 값은 남아 있지 않다. 노출 이력이 있는 시크릿(§0)은 이번에 새로 발급한다.
 FCM JSON: `/opt/ssa/secrets/fcm-service-account.json` 배치 (`chmod 644`). 600으로 두면 안 된다. 앱 컨테이너는 이미지 안의 시스템 계정 `spring`으로 돌고(`app/Dockerfile`), 그 uid는 배포 계정과 다르다. 그러면 컨테이너가 키를 못 읽고, `FcmConfig`가 `IllegalStateException`을 던져 앱이 기동하지 못한다. 키는 상위 디렉터리 `secrets`의 700 권한이 지킨다. 서버의 다른 계정은 그 디렉터리를 지나갈 수 없고, 컨테이너는 디렉터리를 거치지 않고 파일만 마운트로 받는다.
 
-**SELinux (Rocky 기본은 enforcing). 키를 넣은 뒤에 한다.** nginx 설정(`./nginx/...`)과 FCM 키(`./secrets/fcm-service-account.json`)는 바인드 마운트로 컨테이너에 들어간다. SELinux가 막으면 nginx는 설정을 못 읽어 뜨지 않고, 앱은 위와 같은 이유로 기동하지 못한다. Docker가 SELinux 라벨을 쓰는지는 데몬 설정에 달려 있으므로, 기본값을 가정하지 않고 서버에서 확인한다.
+**토큰 키(Ed25519).** 로그인 토큰의 서명 키다. 서버에서 만들고 밖으로 옮기지 않는다. 배포 계정으로 실행한다.
+
+```bash
+cd /opt/ssa/secrets
+openssl genpkey -algorithm ed25519 -out token-private.pem
+openssl pkey -in token-private.pem -pubout -out token-public.pem
+chmod 644 token-private.pem token-public.pem
+```
+
+- 권한이 644인 이유와 지키는 방법은 FCM 키와 같다.
+- 개인키(`token-private.pem`)는 `ssa-app`만 읽는다. 다른 컨테이너에 마운트하지 않는다. 새어 나가면 누구나 아무 회원의 토큰을 만들 수 있으므로 바로 교체한다.
+- **첫 배포 전에 만든다.** 파일이 없으면 Docker가 그 이름의 빈 폴더를 만들어 마운트하고, 앱은 `토큰 키 파일을 읽지 못했다`를 남기고 재시작을 반복한다. 이때는 컨테이너부터 지운다. 재시작이 폴더를 다시 만들고, 폴더로 만든 컨테이너에는 파일을 마운트할 수 없기 때문이다.
+  ```bash
+  docker rm -f ssa-app ssa-geekchat
+  rmdir /opt/ssa/secrets/token-*.pem      # 빈 폴더만 지운다
+  # 위의 키 생성 명령을 실행한 뒤
+  cd /opt/ssa && IMAGE_TAG=<배포한 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d && docker restart ssa-nginx
+  ```
+- **확인.** 두 앱이 기동하며 키 id를 남긴다. SSA는 `alg=EdDSA acceptsHs512=false`여야 하고, SSA의 `kid`가 채팅의 `keyIds`에 있어야 한다. 다르면 로그인은 되는데 채팅만 모두 401이고, 배포 스모크로는 드러나지 않는다.
+  ```bash
+  docker logs ssa-app 2>&1 | grep token_signing
+  docker logs ssa-geekchat 2>&1 | grep ssa_tokens_
+  ```
+
+**토큰 키 교체.** 새 공개키를 먼저 나눠 주고, 서명 키를 바꾸고, 옛 토큰의 수명이 지난 뒤 옛 공개키를 뺀다. 덮어쓸 때는 `cat >`을 쓴다. `mv`로 바꾸면 떠 있는 컨테이너는 옛 파일을 계속 본다.
+
+```bash
+cd /opt/ssa/secrets
+openssl genpkey -algorithm ed25519 -out new-private.pem
+openssl pkey -in new-private.pem -pubout -out new-public.pem
+
+# 1) 두 공개키를 모두 받게 한다. 위의 확인 명령으로 두 앱 모두 키가 둘인지 본 뒤에 2)로 간다
+cat new-public.pem >> token-public.pem
+docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
+# 2) 새 키로 서명한다. kid가 바뀐다
+cat new-private.pem > token-private.pem && rm new-private.pem
+docker restart ssa-app && docker restart ssa-nginx
+# 3) 24시간 뒤 옛 공개키를 뺀다. verificationKeys=1
+cat new-public.pem > token-public.pem && rm new-public.pem
+docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
+```
+
+개인키가 새어 나갔다면 나눠 하지 않는다. 새 키 쌍을 만들고 두 파일을 모두 덮어쓴 뒤 한 번에 재시작한다(개인키와 공개키가 짝이 아니면 앱이 기동하지 않으므로 하나만 바꾸고 재시작하지 않는다). 채팅 서버도 기동할 때만 키를 읽으므로 빠뜨리면 새어 나간 키로 만든 토큰을 계속 받는다. 모두 다시 로그인한다.
+
+```bash
+docker restart ssa-app ssa-geekchat && docker restart ssa-nginx
+```
+
+**SELinux (Rocky 기본은 enforcing). 키를 넣은 뒤에 한다.** nginx 설정(`./nginx/...`)과 키 파일(`./secrets/`의 FCM 키와 토큰 키)은 바인드 마운트로 컨테이너에 들어간다. SELinux가 막으면 nginx는 설정을 못 읽어 뜨지 않고, 앱은 위와 같은 이유로 기동하지 못한다. Docker가 SELinux 라벨을 쓰는지는 데몬 설정에 달려 있으므로, 기본값을 가정하지 않고 서버에서 확인한다.
 
 ```bash
 getenforce                                    # Enforcing 인가
@@ -78,7 +126,7 @@ sudo restorecon -Rv /opt/ssa/nginx /opt/ssa/secrets
 
 하나라도 해당하지 않으면 할 일이 없다.
 
-**확인.** 첫 배포의 스모크(401)가 통과하면 두 마운트 모두 읽힌 것이다. nginx가 떠 있어야 응답이 오고, 앱은 FCM 키를 읽어야 기동하기 때문이다. 실패하면 `docker logs ssa-nginx`에서 `Permission denied`를, `docker logs ssa-app`에서 `Failed to initialize FirebaseApp`을 찾는다. 파일 권한 문제인지 SELinux 문제인지는 `sudo ausearch -m avc -ts recent`에 거부 기록이 있는지로 가른다.
+**확인.** 첫 배포의 스모크(401)가 통과하면 두 마운트 모두 읽힌 것이다. nginx가 떠 있어야 응답이 오고, 앱은 FCM 키와 토큰 키를 읽어야 기동하기 때문이다. 실패하면 `docker logs ssa-nginx`에서 `Permission denied`를, `docker logs ssa-app`에서 `Failed to initialize FirebaseApp`이나 `토큰 키 파일을 읽지 못했다`를 찾는다. 파일 권한 문제인지 SELinux 문제인지는 `sudo ausearch -m avc -ts recent`에 거부 기록이 있는지로 가른다.
 
 ## 1B. Oracle Cloud Always Free(A1) 서버 세팅 (1회)
 
@@ -135,7 +183,9 @@ sudo mkdir -p /opt/ssa/secrets /opt/ssa/nginx && sudo chown -R ssa-deploy:ssa-de
 sudo chmod 700 /opt/ssa/secrets
 ```
 
-`.env`와 FCM 키는 §1과 같다(`.env` 600, FCM 키 644, 소유자 `ssa-deploy`). `.env`의 `GHCR_OWNER`는 `simple-schedule-app`이다.
+`.env`, FCM 키, 토큰 키는 §1과 같다(`.env` 600, 키 파일 644, 소유자 `ssa-deploy`). `.env`의 `GHCR_OWNER`는 `simple-schedule-app`이다. `.env`에는 `IMAGE_TAG` 줄을 두지 않는다. 있으면 손으로 compose를 부를 때 태그를 빼먹어도 그 값(옛 예시의 `latest`)으로 떠서, 태그 필수 검사가 조용히 꺼진다. 확인: `grep -c '^IMAGE_TAG=' /opt/ssa/.env`가 0이어야 한다.
+
+**첫 배포 직전 (DB).** Supabase 무료 프로젝트는 7일 동안 연결이 없으면 일시정지된다(2026-10-31에 실제로 멈췄다, 오너 메일). 일시정지 상태면 대시보드에서 먼저 켠다(Restore). 켜도 pooler 주소는 그대로다. 켜지 않으면 앱이 기동 중 DB 연결에서 실패해 Flyway 검증까지 가지 못하고 스모크가 실패한다. 켠 뒤 7일 안에 배포하지 않으면 다시 멈추므로 배포 직전에 켠다. 진행 중 특강 확인 쿼리(`HANDOFF.md` §5의 2)도 DB가 켜져 있어야 돈다.
 
 **공개 접점 (Cloudflare Tunnel).** [CLOUDFLARE-TUNNEL.md](CLOUDFLARE-TUNNEL.md) 절차를 그대로 따른다. 터널 compose는 앱 스택이 만든 네트워크(`ssa_app_network`)에 올라타므로, 첫 배포가 끝난 뒤에 띄운다.
 
@@ -175,7 +225,7 @@ sudo chmod 700 /opt/ssa/secrets
    ssh -i ~/.ssh/ssa_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes \
        -o UserKnownHostsFile=<DEPLOY_SSH_KNOWN_HOSTS에 넣은 내용을 그대로 저장한 파일> \
        <배포 계정>@<서버 주소> \
-       'docker ps >/dev/null && ls -ldZ /opt/ssa/nginx /opt/ssa/secrets && ls -lZ /opt/ssa/.env /opt/ssa/secrets/fcm-service-account.json'
+       'docker ps >/dev/null && ls -ldZ /opt/ssa/nginx /opt/ssa/secrets && ls -lZ /opt/ssa/.env && cd /opt/ssa/secrets && for f in fcm-service-account.json token-private.pem token-public.pem; do test -f $f && ls -lZ $f || echo "없음: $f"; done'
    ```
    - 이 점검이 필요한 이유: CI의 접속 확인 단계(`deploy.yml`의 `Verify SSH connectivity`)는 SSH가 왜 실패했는지 가려 주지 못한다. 키, 계정, `authorized_keys`, 호스트 키 고정, (VM이면) 피어 키 충돌이 모두 같은 단계의 실패로 나온다.
    - 키 인증이 거부되고 관리자가 `authorized_keys`를 손으로 만들었다면(VM), SELinux 라벨도 확인한다(`sudo restorecon -Rv ~<배포 계정>/.ssh`).
@@ -193,20 +243,19 @@ sudo chmod 700 /opt/ssa/secrets
 | FcmConfig가 외부 마운트 키를 못 읽음 | ✅ 해소 — `ResourceLoader`로 교체됨(`FcmConfig.java:29,72`) |
 | `application-prod.yml` 미작성 | ✅ 해소 — `app/src/main/resources/application-prod.yml` |
 | actuator 미포함 | ✅ 해소 — course/notification `build.gradle:12` |
-| `ddl-auto` | ⚠️ **미해소** — 운영은 여전히 `update`. Flyway는 도입됐고 정착 후 `validate`로 전환(prod yml에 TODO) |
+| `ddl-auto` | ✅ 해소(2026-12-06 확인): 운영은 `validate`(`application-prod.yml:19`). 스키마는 Flyway만 바꾼다(ADR-0006 결정 6) |
 
-## 5. develop → main 릴리스 런북 (⚠️ 다음 릴리스는 대점프)
+## 5. develop → main 릴리스 런북
 
-`main` push는 **즉시 자동 배포**다. 현재 `main`은 develop보다 50커밋 이상 뒤처져 있고, 한 번의 병합으로 아래가 **동시에** 나간다:
+`main` push는 **즉시 자동 배포**다.
 
-- 프로세스 토폴로지 교체: 3-프로세스(`ssa-course` + `ssa-notification` + `ssa-geekchat`) → **2-프로세스**(`ssa-app` + `ssa-geekchat`). CD가 `up -d --remove-orphans`로 올리므로 compose에서 사라진 `ssa-course`/`ssa-notification` 컨테이너는 **자동 제거된다**(`deploy.yml:172`) — 수동 정리 불필요.
-- Spring Boot 3.4.3 → **4.1** (Hibernate 7 / Jackson 3)
-- ADR-0004 도메인 순수화, ADR-0005 인증 기본 차단
-- **Flyway 최초 실행** — V1~V3가 운영에서 한 번도 돈 적이 없다
+> **현재 상태 (2026-12-06 확인).** 이 절을 처음 쓴 2026-07-30에는 다음 릴리스를 "대점프"로 묶었다(2-프로세스 토폴로지, Spring Boot 4.1, ADR-0004, ADR-0005 기본 차단, Flyway 최초 실행). 그 변경은 이미 운영에 나갔다. 2026-08-02 배포(`0218bbb`, V1~V3 포함)와 2026-10-02 배포(`e53fa71`, V4, V5와 `ddl-auto: validate` 포함)가 스모크까지 성공했다.
+>
+> 마지막 병합 #90(`bdb74a5`, 2026-11-01)은 이미지 빌드까지 성공하고 deploy 잡의 `Verify SSH connectivity (fail fast)` 단계에서 실패했다(실행 41294656016). 배포 대상인 Oracle 인스턴스는 2026-12-06 기준 아직 만들어지지 않았다(§1B). 서버가 생기면 그 실행을 재실행한다. 그 뒤 develop이 다시 앞서 있으므로(2026-12-06 기준 9커밋) 다음 develop → main은 오너 확인을 받아 따로 낸다. 아래 절차는 매 릴리스에 그대로 쓴다.
 
 ### 병합 전 (순서대로)
 
-1. **노트북 WireGuard 터널 Deactivate.** CI 러너가 같은 피어 키를 쓰므로 켜둔 채 배포하면 터널 개설 단계에서 실패한다. (근본 해결: CI 전용 피어 신규 발급 — §0)
+1. **(저장소 변수 `DEPLOY_NETWORK`가 `direct`가 아닐 때만) 노트북 WireGuard 터널 Deactivate.** CI 러너가 같은 피어 키를 쓰므로 켜둔 채 배포하면 터널 개설 단계에서 실패한다. (근본 해결: CI 전용 피어 신규 발급 — §0) Oracle 서버는 `direct`(2026-12-06 확인)라 터널 단계가 건너뛰어지므로(`deploy.yml:139,274`) 할 일이 없다.
 2. **Supabase 스키마 생성** (SQL Editor에서 1회):
    ```sql
    CREATE SCHEMA IF NOT EXISTS ssa;
@@ -216,22 +265,61 @@ sudo chmod 700 /opt/ssa/secrets
    - `SSA_DB_URL` / `SSA_DB_USER` / `SSA_DB_PASSWORD` (세션 풀러 호스트 + `currentSchema=ssa`)
    - `GEEKCHAT_FRONTEND_ORIGIN_PATTERNS` (CORS/WS 다중 origin — 없으면 채팅이 403)
    - `CORS_ALLOWED_ORIGINS` (운영 프론트 도메인)
-4. `.env.example`과 실제 `.env`의 키 목록을 대조해 누락이 없는지 확인한다.
+4. `.env.example`과 실제 `.env`의 키 목록을 대조해 누락이 없는지 확인한다. geekchat은 `GEEKCHAT_DB_SCHEMA=geekchat`, `GEEKCHAT_DB_PORT=5432`(세션 풀러), `GEEKCHAT_DDL_AUTO=validate`여야 한다. 스키마 이름이 틀리면 geekchat이 기동을 거부한다.
+5. **geekchat 자체 Flyway의 첫 배포 전에 한 번** (SQL Editor, 읽기만). 첫 조회는 0행, 둘째는 `GEEKCHAT_DB_USERNAME`의 역할이어야 한다. 0행이 아니면 V2가 실패해 geekchat이 뜨지 못한다. 배포하는 동안 `geekchat.users`를 고치는 트랜잭션을 열어 두지 않는다(V2가 그만큼 기다린다).
+   ```sql
+   SELECT account_id, count(*) FROM geekchat.users WHERE account_id IS NOT NULL GROUP BY account_id HAVING count(*) > 1;
+   SELECT tableowner FROM pg_tables WHERE schemaname = 'geekchat' AND tablename = 'users';
+   ```
+6. **토큰 키(Ed25519)가 들어간 첫 배포 전에 한 번.** 서버의 `/opt/ssa/secrets/`에 `token-private.pem`과 `token-public.pem`이 파일로 있는지 본다. 없으면 §1대로 만든다. 없이 배포하면 옛 컨테이너가 내려간 뒤 새 앱이 기동하지 못한다. 같은 배포부터 `.env`의 `JWT_SECRET`은 비워 둔다.
+7. **채팅이 SSA 토큰을 받는 첫 배포 직전과 직후에 한 번씩** (SQL Editor, 읽기만). 채팅 자체 가입을 닫는 변경(계정 병합 S5)이 같은 배포에 들어가므로, 직후의 수는 그 뒤로 늘지 않는다. SSA 계정에 연결되지 않은 채팅 사용자 수다. 0이어야 한다. 0이 아니면 그 회원의 첫 SSA 토큰 요청이 username이 빈 새 채팅 사용자를 만들고 이전 방이 보이지 않으므로, 먼저 [계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-2로 연결한다.
+   ```sql
+   SELECT count(*) FROM geekchat.users WHERE account_id IS NULL AND status = 'ACTIVE';
+   ```
+8. **채팅이 `ssa.account`를 읽는 첫 배포 전에 한 번** (SQL Editor, 읽기만). 첫 조회의 `readable`은 `t`여야 한다. `rls`가 `t`면 그 역할이 테이블 소유자이거나 `BYPASSRLS`인지도 본다(아니면 0행만 보여 검사가 아무것도 막지 못한다). `<역할>`은 `GEEKCHAT_DB_USERNAME`에서 점(`.`) 앞부분이다. `readable`이 `f`면 geekchat이 기동을 거부하므로, 먼저 그 역할에 `GRANT USAGE ON SCHEMA ssa`와 `GRANT SELECT (id, username) ON ssa.account`를 준다.
+   ```sql
+   SELECT has_schema_privilege('<역할>', 'ssa', 'USAGE')
+      AND has_column_privilege('<역할>', 'ssa.account', 'id', 'SELECT')
+      AND has_column_privilege('<역할>', 'ssa.account', 'username', 'SELECT') AS readable,
+          (SELECT relrowsecurity FROM pg_class WHERE oid = 'ssa.account'::regclass) AS rls;
+   ```
+   둘째 조회는 배포를 막지 않는다. 다른 회원의 로그인 아이디와 같은 채팅 아이디를 이미 쓰는 사용자 수다. 그 아이디는 그대로 두고, 바꿀 때부터 새 규칙이 적용된다.
+   ```sql
+   SELECT count(*) FROM geekchat.users u JOIN ssa.account a ON a.username = u.username WHERE a.id IS DISTINCT FROM u.account_id;
+   ```
 
 ### 병합 후 검증
 
 ```bash
 # 1) 새 토폴로지가 떴는지 (ssa-app + ssa-geekchat + nginx/redis/kafka)
-docker compose -f /opt/ssa/docker-compose.prod.yml ps
+#    compose 대신 docker로 본다. compose 파일은 IMAGE_TAG가 없으면 ps도 보간 단계에서 실패한다
+docker ps --filter name=ssa-
 
-# 2) Flyway가 실제로 돌았는지 — 이 릴리스의 최대 미검증 지점
-docker logs ssa-app 2>&1 | grep -i flyway
+# 2) Flyway가 실제로 돌았는지: 새 마이그레이션이 있는 릴리스의 최대 미검증 지점
+docker logs ssa-app 2>&1 | grep -iE 'flyway|DbMigrate|DbBaseline'
 #    Supabase SQL Editor: SELECT version, success FROM ssa.flyway_schema_history ORDER BY installed_rank;
-#    기대: V1(baseline) + V2 + V3 전부 success
+#    기대: V1(baseline)부터 V5까지 전부 success(V5까지는 2026-10-02 배포에서 들어갔다). 새 V가 있으면 그것까지
+docker logs ssa-geekchat 2>&1 | grep -iE 'flyway|DbMigrate|DbBaseline'
+#    SELECT version, type, success FROM geekchat.flyway_schema_history ORDER BY installed_rank;
+#    기대: 1 BASELINE, 2 SQL, 모두 success. geekchat 자체 Flyway가 들어간 첫 배포에서 V1은 기록만 되고 V2(users.account_id UNIQUE)가 적용된다.
+#    1이 SQL이거나 이 테이블이 없으면 운영의 geekchat 스키마가 아닌 곳에 붙은 것이다. GEEKCHAT_DB_* 를 확인한다
+#    V2의 `column "account_id" ... already exists, skipping` 경고는 정상이다(SSA V5가 이미 더했다)
+#    V2가 실패하면 geekchat이 재시작을 반복한다. geekchat만 이전 이미지로 되돌리고 nginx를 다시 띄운다(SSA까지 되돌리지 않는다)
+#    재시작을 멈추려는 것이고, 채팅은 고쳐서 다시 배포할 때까지 쓸 수 없다(이전 이미지는 SSA 토큰을 받지 않는다. 아래 롤백)
+#      IMAGE_TAG=<이전 성공 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d --no-deps geekchat && docker restart ssa-nginx
+
+#    다른 회원의 로그인 아이디 검사가 켜졌는지. 기대: ssa_login_id_check_on schema=ssa
+#    이 검사 때문에 geekchat이 뜨지 못하면 서버의 docker-compose.prod.yml에서 SSA_DB_SCHEMA를 비우고 geekchat만 다시 띄운다.
+#    다음 배포가 이 파일을 덮어쓰므로 그 전에 권한을 고친다
+docker logs ssa-geekchat 2>&1 | grep ssa_login_id_check
 
 # 3) 인증 게이트 (ADR-0005) — 무토큰은 401이어야 한다
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/lectures/search?keyword=test   # 401 기대
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<host>/login                   # 400/401 (게이트 통과 = 공개)
+
+# 3-1) SSA 토큰으로 채팅이 되는지. 스모크는 /chat/health만 본다. 토큰은 로그인 응답의 accessToken을 읽어 변수에 넣는다(명령줄에 쓰지 않는다)
+read -rs TOKEN; printf 'Authorization: Bearer %s' "$TOKEN" | curl -s -w '\n%{http_code}\n' -H @- https://<host>/chat/auth/me   # 200과 내 채팅 id. 401이면 §1의 키 id 확인
+#      WebSocket은 두 앱이 SSA 토큰으로 옮긴 뒤(S4) 채팅 화면에서 메시지를 주고받아 본다
 
 # 4) 구 컨테이너가 정말 사라졌는지 확인 (--remove-orphans가 처리하지만 검증한다)
 docker ps -a --filter name=ssa-course --filter name=ssa-notification --format '{{.Names}}'
@@ -260,7 +348,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost/lectures/search?keywor
 
 3. **서버 `.env`는 CD가 건드리지 않는다** — `scp`는 `docker-compose.prod.yml`과 `nginx/`만 복사한다(`deploy.yml:163`). 위 §병합 전 3의 값들이 반영돼 있지 않으면 컨테이너가 부팅 실패하거나(DB URL 없음) 조용히 오작동한다(CORS 패턴 없음 → 채팅 403).
 
-> **Flyway가 이 릴리스의 최대 리스크다.** V2·V3는 실 PostgreSQL 16으로 두 pre-state(빈 스키마 / 오타 컬럼 존재)를 검증했지만, **Supabase 세션 풀러의 `search_path`는 로컬에서 재현할 수 없다.** prod Flyway 설정에 `schemas`가 없어 `current_schema()`가 JDBC URL의 `currentSchema=ssa`에 의존하는데, 풀러가 다르게 주면 V2·V3는 **성공을 보고하면서 아무것도 하지 않는다.** 그래서 위 2)의 `flyway_schema_history` 확인이 형식적 절차가 아니다 — 적용 여부를 실제 스키마로 교차 확인할 것:
+> **새 마이그레이션이 있는 릴리스에서는 Flyway가 최대 리스크다.** V2·V3는 실 PostgreSQL 16으로 두 pre-state(빈 스키마 / 오타 컬럼 존재)를 검증했지만, **Supabase 세션 풀러의 `search_path`는 로컬에서 재현할 수 없다.** prod Flyway 설정에 `schemas`가 없어 `current_schema()`가 JDBC URL의 `currentSchema=ssa`에 의존하는데, 풀러가 다르게 주면 V2·V3는 **성공을 보고하면서 아무것도 하지 않는다.** 그래서 위 2)의 `flyway_schema_history` 확인이 형식적 절차가 아니다 — 적용 여부를 실제 스키마로 교차 확인할 것:
 > ```sql
 > SELECT column_name FROM information_schema.columns
 >  WHERE table_schema='ssa' AND table_name='consultation_attendee';
@@ -269,19 +357,52 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost/lectures/search?keywor
 
 ### 롤백
 
-`docker-compose.prod.yml`의 `IMAGE_TAG`를 이전 성공 SHA로 되돌려 `up -d`. 단 **Flyway 마이그레이션은 자동으로 되돌아가지 않는다** — V2는 컬럼 rename이므로 구버전 앱(오타 컬럼 기대)과 맞지 않는다. 구버전으로 되돌리려면 rename을 수동 역적용해야 한다:
+**채팅 자체 로그인을 닫기 전(계정 병합 S5 전)의 geekchat 이미지로 되돌릴 때는** `.env`에 `GEEKCHAT_JWT_SECRET`(32바이트 이상)이 있는지 본다. 없으면 그 이미지는 기동하지 않는다. **기동해도 채팅은 되지 않을 수 있다.** 두 앱은 SSA 토큰을 보내는데, main에서 만든 지금까지의 geekchat 이미지에는 그 토큰을 받는 코드(S3)가 없어 모두 401이다. 그래서 채팅의 문제는 되돌리지 말고 앞으로 고쳐 다시 배포한다. 앱만 S4 전 판으로 되돌려도 채팅에 로그인하지 못한다. SSA(로그인, 수강)는 어느 쪽이든 영향을 받지 않는다.
+
+**토큰 키(Ed25519)가 들어가기 전의 이미지로 되돌릴 때는 `.env`의 `JWT_SECRET`을 먼저 채운다**(만드는 명령은 `.env.example`). 그 이미지는 이 값이 없으면 기동하지 않는다. 되돌린 뒤에는 모두 다시 로그인한다.
+
+서버의 `/opt/ssa`에서 `IMAGE_TAG=<이전 성공 SHA> docker compose -f docker-compose.prod.yml --env-file .env up -d`로 띄운다. 태그는 compose 파일이나 `.env`에 적혀 있지 않고 셸 환경변수로만 넘기며, 빠지면 compose가 바로 실패한다. 이전 성공 SHA는 `gh run list --workflow deploy.yml --status success -L 5 --json headSha,createdAt,displayTitle`에서 지금 떠 있는 판 바로 앞의 success다(기본 출력에는 SHA가 없다). 단 **Flyway 마이그레이션은 자동으로 되돌아가지 않는다.** V2는 컬럼 rename이므로 구버전 앱(오타 컬럼 기대)과 맞지 않는다. 구버전으로 되돌리려면 rename을 수동 역적용해야 한다:
 ```sql
 ALTER TABLE ssa.consultation_attendee RENAME COLUMN consultation_id TO consultaition_id;
 ```
+
+롤백은 서버에서 손으로 한다. **Deploy 워크플로를 재실행하지 않는다.** CD의 `Verify deployed image identity` 단계는 떠 있는 `ssa-app`의 이미지 태그가 그 실행의 커밋 SHA와 같은지를 보므로, 되돌린 뒤에 옛 실행을 다시 돌리면 그 단계에서 실패한다. 그 실패는 롤백이 됐다는 뜻이지 장애가 아니다. 되돌린 상태의 확인은 §6의 손검증으로 한다.
 
 **arm64 서버(Oracle)에서 롤백할 때**는 되돌릴 SHA에 arm64 이미지가 있는지 먼저 본다. 다중 아키텍처 빌드가 들어간 뒤의 SHA만 해당한다. 그 전 SHA는 amd64 전용이라 컨테이너가 `exec format error`로 뜨지 않고, `restart: always` 아래에서 재시작만 반복한다. 그 SHA의 Deploy 실행 로그에 `Check image platforms` 단계가 있고 통과했는지로 가린다(그 전 실행에는 이 단계가 없다). Oracle 첫 배포에는 되돌릴 SHA가 없다. 조직 이전(2026-10-23) 전 SHA의 이미지는 `ghcr.io/jungsehui`에 있으므로, VM에서 그 SHA로 되돌리려면 `.env`의 `GHCR_OWNER`도 잠시 바꿔야 한다.
 
 ## 6. 운영 점검
 
 ```bash
-docker compose -f /opt/ssa/docker-compose.prod.yml ps
+docker ps --filter name=ssa-              # compose ps는 IMAGE_TAG 없이 부르면 실패한다
 docker logs -f ssa-app --tail 100          # 단일 JVM (구 3-프로세스에서는 ssa-course)
 curl -s 'localhost/lectures/search?keyword=a' -o /dev/null -w '%{http_code}\n'   # nginx 경유 — 무토큰이면 401
 ```
 
-메모리 예산(2-프로세스 기준, 옛 서버 8GB에서 잡은 값. 새 서버는 24 GiB지만 서버 관리자의 다른 작업과 공유한다): app 2G + geekchat 1G + Kafka 1G + ZK 0.5G + Redis 0.4G + nginx 0.13G ≈ 5G. DB는 외부 관리형(Supabase)이라 서버 메모리를 쓰지 않는다. 구 3-프로세스 + MySQL×2 구성 대비 여유가 늘었다.
+메모리 상한(2-프로세스, `docker-compose.prod.yml`의 `mem_limit`): app 2048m + geekchat 1024m + Kafka 1024m + ZooKeeper 512m + Redis 384m + nginx 128m = 5120m(5 GiB). 배포 대상인 Oracle A1은 12 GB다(§1B). `mem_limit`은 상한이지 사용량이 아니므로 실제 여유는 서버에서 `free -m`과 `docker stats --no-stream`으로 잰다. DB는 외부 관리형(Supabase)이라 서버 메모리를 쓰지 않는다.
+
+## 7. 탈퇴 요청 처리
+
+앱에는 아직 탈퇴가 없다(계정 병합 계획 M13). 공개 전에 SSA 탈퇴를 만들 때까지, 요청이 오면 오너가 Supabase SQL Editor에서 처리한다. **되돌릴 수 없고 백업을 남기지 않는다.** 회원의 아이디와 이름은 화면에서만 보고 저장소, 채팅, 이슈에 적지 않는다.
+
+1. **본인 확인과 대상 찾기.** 요청한 사람에게 한 번만 쓸 문구를 정해 주고, 앱에 로그인해 그 문구만 채팅으로 보내게 한다. 문구는 `탈퇴 요청`에 무작위 단어 세 개를 붙인다. 뜻이 드러나야 남에게 대신 보내게 하는 일을 막는다. **그 메시지를 보낸 계정이 대상이다.** 채팅에 보이는 이름이나 본인이 말한 아이디로 찾지 않는다. 결과가 정확히 한 줄이 아니면 문구를 새로 정해 다시 한다(같은 문구를 채팅에 직접 보내지 않는다).
+   ```sql
+   SELECT DISTINCT u.account_id AS member_id, a.username AS login_id
+     FROM geekchat.message m JOIN geekchat.users u ON u.id = m.sender_id JOIN ssa.account a ON a.id = u.account_id
+    WHERE m.content = '<문구>' AND m.created_at > now() - interval '1 day';
+   ```
+2. **보관하지 않는다.** 원본 개인정보를 따로 남기지 않고 바로 지우기로 했다(ADR-0006 결정 3). 앱에 결제가 생기면 이 결정부터 다시 본다. 계정 병합 때 만든 `retire_backup` 스키마에는 은퇴한 채팅 계정의 원본이 들어 있다. 이 절차를 처음 쓰기 전에 지운다([계정 병합 계획](../docs/plans/account-full-merge.md) 9절 4-5).
+3. **남은 수업.** 알려야 할 사람을 [`sql/withdraw-member-people.sql`](sql/withdraw-member-people.sql)로 먼저 본다. 실행한 뒤에는 알 수 없고, 앱의 알림도 가지 않는다.
+   - 학생: SQL이 남은 수강과 신청을 취소하고 일반 강의의 정원을 돌려준다. 특강은 회원이 앱에서 먼저 취소하면 자리가 바로 풀린다. SQL로 지우면 그 특강은 한 자리가 비어 있어도 신청받지 못할 수 있다.
+   - 강사: 남은 강의, 특강, 상담이 있으면 SQL이 멈춘다. 수강생에게 알린 뒤 `close_lectures`를 `true`로 바꾸면 함께 닫혀 목록에서 사라지고 신청도 받지 않는다.
+4. **실행.** 회원에게 앱에서 로그아웃하게 한 뒤, [`sql/withdraw-member.sql`](sql/withdraw-member.sql)의 두 값을 1의 결과로 채워 블록 하나를 통째로 실행한다. 조건이 맞지 않으면 오류를 내고 아무것도 바꾸지 않는다. `unlinked chat user`로 멈추면 SSA 계정에 연결되지 않은 채팅 사용자가 이 회원의 것일 수 있다는 뜻이다. 이 절차로 처리하지 말고 그 사용자가 누구 것인지부터 가린다(2026-12-29에 0건이었고, 계정 병합 S5 뒤에는 새로 생기지 않는다).
+5. **확인.** `status`와 `chat`은 `WITHDRAWN`, `name`은 `탈퇴한 회원`, `devices`는 0이어야 한다.
+   ```sql
+   SELECT a.status, m.name, u.status AS chat, u.nickname,
+          (SELECT count(*) FROM ssa.fcm_token f WHERE f.member_id = a.id) AS devices
+     FROM ssa.account a JOIN ssa.member m ON m.member_id = a.id LEFT JOIN geekchat.users u ON u.account_id = a.id
+    WHERE a.id = <member_id>;
+   ```
+6. **하루 뒤 한 번 더 실행한다.** `<login_id>`를 비워(`''`) 같은 블록을 돌리고 5로 확인한다. 이미 받은 토큰은 최대 24시간 유효하고 SSA는 토큰만 보므로, 그 사이 알림 기기가 다시 등록되거나 수강이 새로 생길 수 있다. 채팅은 다음 요청부터 막히지만, 열려 있던 채팅 연결은 토큰이 만료될 때까지 메시지도 보낼 수 있다. 바로 끊어야 하면 `docker restart ssa-geekchat && docker restart ssa-nginx`(모두 잠깐 끊겼다가 다시 붙는다).
+7. **뒷정리.** SQL Editor에 저장된 쿼리가 있으면 지운다.
+
+남는 것: 보낸 채팅 메시지, 채팅방 이름, 강의 제목과 메모(작성자 표시만 익명이 된다), 지난 수강 기록, 서버와 DB의 로그. Supabase가 스스로 만드는 백업에 얼마나 남는지는 확인하지 않았다.

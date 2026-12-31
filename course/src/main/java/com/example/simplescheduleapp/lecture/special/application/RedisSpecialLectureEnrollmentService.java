@@ -70,7 +70,14 @@ public class RedisSpecialLectureEnrollmentService {
             // 보상: 어떤 실패든 Redis 카운터 복구
             log.error("DB 저장 실패 .. Redis 보상 트랜잭션 수행. cause: {} message: {}",
                     e.getClass().getSimpleName(), e.getMessage());
-            specialLectureRedisClient.compensateSpecialLectureEnrollment(command.specialLectureId());
+            try {
+                specialLectureRedisClient.compensateSpecialLectureEnrollment(command.specialLectureId());
+            } catch (RuntimeException compensationFailure) {
+                // 여기서 예외를 올리면 원래 이유(중복 신청 등)가 가려지고 500이 나간다. 취소와 같이, 반환하지 못한 좌석은
+                // 하나 덜 팔리는 안전한 방향이라 ERROR로 남기고 원래 이유를 돌려준다.
+                log.error("특강 신청 실패 뒤 좌석 반환 실패. Redis 남은 좌석이 DB 기준보다 1 적을 수 있다 - specialLectureId: {}, studentId: {}",
+                        command.specialLectureId(), command.studentId(), compensationFailure);
+            }
             throw mapToApplicationException(e);
         }
     }
@@ -100,7 +107,15 @@ public class RedisSpecialLectureEnrollmentService {
 
         // 커밋이 끝난 뒤에만 여기 온다. 키가 이미 만료됐으면 되돌릴 좌석 자체가 없으므로
         // compensate가 경고 로그만 남기고 넘어간다(부재 키를 TTL 없이 부활시키지 않는다).
-        specialLectureRedisClient.compensateSpecialLectureEnrollment(command.specialLectureId());
+        try {
+            specialLectureRedisClient.compensateSpecialLectureEnrollment(command.specialLectureId());
+        } catch (RuntimeException e) {
+            // 신청은 이미 지워졌다. 여기서 예외를 올리면 실제로는 취소된 신청에 500이 나가고, 다시 취소하면 지울 행이
+            // 없어 404가 난다. 좌석 반환 실패는 좌석이 하나 덜 팔리는 안전한 방향이라 응답은 성공으로 두고 ERROR로 남긴다.
+            // 정원 복구 스케줄러는 키가 없을 때만 채우므로(SET NX) 이 차이는 키가 살아 있는 동안 저절로 메워지지 않는다.
+            log.error("특강 취소 뒤 좌석 반환 실패. Redis 남은 좌석이 DB 기준보다 1 적다 - specialLectureId: {}, studentId: {}",
+                    command.specialLectureId(), command.studentId(), e);
+        }
     }
 
     /**

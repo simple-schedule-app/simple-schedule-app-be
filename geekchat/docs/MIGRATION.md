@@ -104,7 +104,7 @@ Boot 4 = 메이저 업그레이드라 0.6을 넘어 회귀 위험 경로를 더 
 - ✅ `user` 모듈 + 공유 base 엔티티 → common — commit `08b8afa`
 - ✅ ChatError 매핑 + ErrorResponse → `common/presentation/web` (step 5 일부 선행, auth 차단 해소) — commit `c1c6dc7`
 - ✅ `auth` 모듈 (RefreshToken, OAuthClient, AuthService, Auth/DevAuthController, Jwt*, SecurityConfig, OAuthClientAdapter, RefreshToken 영속) — `TokenService` 포트 추출로 AuthService→infrastructure 결합 해소, `refreshTokenExpiryDays`는 `@Value` 주입. 131 green
-- ✅ `room` 모듈 (ChatRoom/ChatRoomMember/ChatRoomType/InviteLink, ChatRoom/InviteLink Repository, ChatRoom/InviteLink Service, Room/InviteLink Controller+Dto, RoomExpirationScheduler, room 영속) — `WebSocketBroadcaster.joinRoom` 직접 호출을 `RoomMemberJoined`(room/domain/event) 이벤트로 대체. **동기 `@EventListener`로 처리(타이밍 동일, sync→async 아님)** — 인메모리 세션 등록은 트랜잭션 커밋 순서 제약이 없으므로 안전. 131 green
+- ✅ `room` 모듈 (ChatRoom/ChatRoomMember/ChatRoomType/InviteLink, ChatRoom/InviteLink Repository, ChatRoom/InviteLink Service, Room/InviteLink Controller+Dto, RoomExpirationScheduler, room 영속) — `WebSocketBroadcaster.joinRoom` 직접 호출을 `RoomMemberJoined`(room/domain/event) 이벤트로 대체. **동기 `@EventListener`로 처리(타이밍 동일, sync→async 아님)** — 인메모리 세션 등록은 트랜잭션 커밋 순서 제약이 없으므로 안전. 131 green. (2026-12-25 정정: 커밋 순서 제약이 있다. 참여가 롤백되면 메모리에만 남는다. `@TransactionalEventListener(AFTER_COMMIT)`로 바꿨고, `@Async`가 아니라 참여 응답 전에 끝난다)
 - ✅ `chat` 모듈 (Message/MessageType, MessageRepository(+PaginationDirection), MessageService, MessageDto, MessageExpirationScheduler, Message 영속) — commit `99877cf`
 - ✅ `websocket` 모듈 (WebSocketBroadcaster 포트, Handler/EventListener/WsOutMessage, BroadcasterAdapter/SessionManager, WebSocketConfig) — commit `8a1fca0`
 - ✅ AppProperties + HealthController → `common` — commit `5dbca8c`

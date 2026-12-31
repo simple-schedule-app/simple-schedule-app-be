@@ -17,7 +17,8 @@ import static com.example.simplescheduleapp.common.SqlRestrictionClause.DELETED_
  * 도메인 불변식/행위는 순수 {@code FailedNotification}이 보유한다. 변환은 매퍼가 한다.
  */
 @SQLRestriction(DELETED_DATE_IS_NULL)
-@SQLDelete(sql = "UPDATE failed_notification SET deleted_date = CURRENT_TIMESTAMP WHERE id = ?")
+// 끝난 기록에는 기기 토큰을 남기지 않는다. 토큰은 푸시를 보낼 수 있는 주소이고, 재시도가 끝나면 쓸 일이 없다.
+@SQLDelete(sql = "UPDATE failed_notification SET deleted_date = CURRENT_TIMESTAMP, fcm_token = NULL WHERE id = ?")
 @Table(name = "failed_notification")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Getter
@@ -40,6 +41,9 @@ public class FailedNotificationEntity extends SoftDeletedDomain {
     private String failReason;
     private int retryCount;
 
+    /** 실패한 기기. 토큰을 남기기 전(V6 이전)의 행은 NULL이고, 그 재시도는 모든 기기로 간다. */
+    private String fcmToken;
+
     public FailedNotificationEntity(
             Long id,
             String uuid,
@@ -49,7 +53,8 @@ public class FailedNotificationEntity extends SoftDeletedDomain {
             String body,
             NotificationType type,
             String failReason,
-            int retryCount
+            int retryCount,
+            String fcmToken
     ) {
         this.id = id;
         this.uuid = uuid;
@@ -60,5 +65,6 @@ public class FailedNotificationEntity extends SoftDeletedDomain {
         this.type = type;
         this.failReason = failReason;
         this.retryCount = retryCount;
+        this.fcmToken = fcmToken;
     }
 }

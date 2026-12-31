@@ -1,5 +1,9 @@
 # Deploy — Render (free) + Supabase (free Postgres)
 
+> **No longer usable on its own.** Since S5 of the account merge this server only takes tokens issued by SSA, so nobody can
+> log in without one. Production follows `deploy/README.md` in the repository root. The JWT and OAuth settings below are
+> not read any more.
+
 Free-tier deployment of the GeekChat v2 backend: the app runs as a **Render Docker web service**
 and talks to a **Supabase managed Postgres**. This replaces the VPN-internal friend-cloud path
 (`docker-compose.yml` + `deploy/nginx.conf` + `docs/DEPLOYMENT.md`), which is kept for reference.
@@ -42,9 +46,8 @@ Render Starter ($7/mo, no spin-down).
    - `JWT_SECRET` — Render auto-generates it (`generateValue`). Leave as is.
    - `FRONTEND_URL`, `OAUTH_CALLBACK_URL` — you'll finalize these in step 3 (need the service URL).
    - OAuth / AI keys — optional; leave blank to skip (the app boots and human chat works without them).
-4. Deploy. The **first boot** runs `SPRING_JPA_HIBERNATE_DDL_AUTO=update` (set in `render.yaml`) and
-   creates the schema on the empty Supabase DB. (The app's built-in default is `validate`, which
-   would fail on an empty DB.) You may switch this env to `validate` after the first successful boot.
+4. Create the schema in the Supabase SQL Editor (`CREATE SCHEMA geekchat;`), then deploy. Flyway creates the
+   tables on the first boot. The app refuses to start on a schema that does not exist.
 
 ## 3. Wire up URLs (after the service exists)
 

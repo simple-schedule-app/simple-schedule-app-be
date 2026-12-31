@@ -10,6 +10,10 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -144,6 +148,37 @@ public class CommonExceptionHandler {
                 .body(ExceptionResponse.from(InternalServerExceptionCode.RESOURCE_NOT_FOUND));
     }
 
+    /**
+     * 경로는 있지만 메서드가 틀렸다 → 405. {@code Allow} 헤더로 받는 메서드를 알려 준다.
+     *
+     * <p>아래 세 핸들러(405, 415, 406)가 없으면 {@code handleException}이 삼켜 <b>500 + ERROR 스택</b>이
+     * 나갔다. 모두 클라이언트 귀책이라 그 상태 그대로 돌려주고 WARN만 남긴다.
+     */
+    @ExceptionHandler(value = HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ExceptionResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException exception) {
+        log.warn("HTTP method not supported: {}", exception.getMethod());
+        return protocolError(exception, InternalServerExceptionCode.METHOD_NOT_ALLOWED);
+    }
+
+    /** 요청 본문 형식을 읽을 수 없다 → 415. {@code Accept} 헤더로 읽을 수 있는 형식을 알려 준다. */
+    @ExceptionHandler(value = HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ExceptionResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException exception) {
+        log.warn("Request content type not supported: {}", exception.getContentType());
+        return protocolError(exception, InternalServerExceptionCode.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    /**
+     * 클라이언트가 받겠다는 형식으로 응답할 수 없다 → 406.
+     *
+     * <p>본문은 그래도 JSON 계약이다. {@code Content-Type}을 명시하면 Spring이 {@code Accept} 협상을
+     * 건너뛰므로(클래스 설명 참고) 오류 본문이 다시 406에 막히지 않는다.
+     */
+    @ExceptionHandler(value = HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ExceptionResponse> handleMediaTypeNotAcceptable(HttpMediaTypeNotAcceptableException exception) {
+        log.warn("Requested response type not acceptable: {}", exception.getSupportedMediaTypes());
+        return protocolError(exception, InternalServerExceptionCode.NOT_ACCEPTABLE);
+    }
+
     @ExceptionHandler(value = Exception.class)
     public ResponseEntity<ExceptionResponse> handleException(Exception exception) {
         log.error("Unhandled exception occurred.", exception);
@@ -151,6 +186,18 @@ public class CommonExceptionHandler {
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ExceptionResponse.from(InternalServerExceptionCode.UNKNOWN_EXCEPTION));
+    }
+
+    /**
+     * 프로토콜 오류 응답. 상태는 코드의 {@link ErrorKind}에서 얻어 매핑을 한 곳({@link #toHttpStatus})에 둔다.
+     * 예외가 실어 준 표준 헤더({@code Allow}, {@code Accept})는 그대로 옮긴다.
+     */
+    private static ResponseEntity<ExceptionResponse> protocolError(ErrorResponse exception, ExceptionCode code) {
+        return ResponseEntity
+                .status(toHttpStatus(code.getKind()))
+                .headers(exception.getHeaders())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ExceptionResponse.from(code));
     }
 
     /**
@@ -164,6 +211,9 @@ public class CommonExceptionHandler {
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case CONFLICT -> HttpStatus.CONFLICT;
+            case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
+            case UNSUPPORTED_MEDIA_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
+            case NOT_ACCEPTABLE -> HttpStatus.NOT_ACCEPTABLE;
             case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }

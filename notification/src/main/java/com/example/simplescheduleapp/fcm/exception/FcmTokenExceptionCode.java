@@ -8,6 +8,7 @@ import com.example.simplescheduleapp.common.exception.ErrorKind;
 public enum FcmTokenExceptionCode implements ExceptionCode {
 
     FCM_TOKEN_NOT_FOUND(ErrorKind.NOT_FOUND, "FT0", "해당하는 FCM 토큰 정보가 없습니다."),
+    FCM_TOKEN_INVALID(ErrorKind.BAD_REQUEST, "FT1", "FCM 기기 토큰이 비었거나 너무 깁니다."),
     ;
 
     private final ErrorKind kind;

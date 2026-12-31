@@ -7,9 +7,7 @@ import com.geekchat.server.chat.domain.repository.MessageRepository
 import com.geekchat.server.user.domain.repository.UserRepository
 import com.geekchat.server.common.error.ChatError
 import com.geekchat.server.common.error.Either
-import com.geekchat.server.room.domain.model.ChatRoom
 import com.geekchat.server.room.domain.model.ChatRoomMember
-import com.geekchat.server.room.domain.model.ChatRoomType
 import com.geekchat.server.chat.domain.model.Message
 import io.mockk.every
 import io.mockk.mockk
@@ -35,6 +33,8 @@ class MessageServiceTest {
 
     @BeforeEach
     fun setUp() {
+        every { chatRoomRepository.recordMessageAt(any(), any()) } returns true
+        every { chatRoomMemberRepository.advanceLastReadAt(any(), any(), any()) } returns true
         service = MessageService(messageRepository, chatRoomRepository, chatRoomMemberRepository, userRepository, eventPublisher)
     }
 
@@ -44,9 +44,6 @@ class MessageServiceTest {
         every { chatRoomMemberRepository.existsByUserIdAndChatRoomId("u1", "r1") } returns true
         val msgSlot = slot<Message>()
         every { messageRepository.save(capture(msgSlot)) } answers { msgSlot.captured }
-        every { chatRoomRepository.findById("r1") } returns ChatRoom(id = "r1", type = ChatRoomType.DIRECT)
-        val roomSlot = slot<ChatRoom>()
-        every { chatRoomRepository.save(capture(roomSlot)) } answers { roomSlot.captured }
 
         val result = service.sendMessage("r1", "u1", "Hello", "cid1")
 
@@ -102,7 +99,7 @@ class MessageServiceTest {
         val result = service.markAsRead("r1", "u1", "m1")
 
         assertTrue(result.isRight)
-        verify(exactly = 1) { chatRoomMemberRepository.save(any()) }
+        verify(exactly = 1) { chatRoomMemberRepository.advanceLastReadAt("u1", "r1", message.createdAt) }
     }
 
     @Test
@@ -125,8 +122,6 @@ class MessageServiceTest {
         every { chatRoomMemberRepository.existsByUserIdAndChatRoomId("u1", "r1") } returns true
         val msgSlot = slot<Message>()
         every { messageRepository.save(capture(msgSlot)) } answers { msgSlot.captured }
-        every { chatRoomRepository.findById("r1") } returns ChatRoom(id = "r1", type = ChatRoomType.DIRECT)
-        every { chatRoomRepository.save(any()) } answers { firstArg() }
 
         val result = service.sendMessage("r1", "u1", "Hello", "cid1", replyToMessageId = "m0")
 

@@ -50,17 +50,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       # Bootstrap toggle (one-time schema creation)
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}
-      # Auth
-      JWT_SECRET: ${JWT_SECRET}
       # Frontend / CORS
       FRONTEND_URL: ${FRONTEND_URL}
       APP_FRONTEND_ORIGIN_PATTERNS: ${FRONTEND_ORIGIN_PATTERNS:-https://*.vercel.app}
-      # OAuth
-      OAUTH_CALLBACK_URL: ${OAUTH_CALLBACK_URL}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
-      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
     networks:
       - backend
     # No host port exposure — only nginx talks to app
